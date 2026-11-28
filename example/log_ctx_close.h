@@ -17,13 +17,14 @@ static inline MSG_ID_T iExample_LogCtxClose(ENT_LOG_CTX* ctx)
         return ENT_SYS_NORMAL;
     }
     status = ENT_LogCtxClose(*ctx);
-    if(status == ENT_SYS_NORMAL || status == ENT_LOG_IO_FAILED)
+    if(status == ENT_SYS_NORMAL || status == ENT_LOG_IO_FAILED ||
+       status == ENT_LOG_PATH_FAILED)
     {
-        /* I/O failure may mean lost data; teardown is already complete. */
+        /* Preserve the reported error; teardown is already complete. */
         *ctx = NULL;
     }
-    /* THREAD_FAILED keeps the context for a later retry. BAD_HANDLE and
-     * IN_USE require ownership/concurrency diagnosis, not a blind retry loop. */
+    /* THREAD_FAILED keeps the context for a later close retry. IN_USE,
+     * BAD_HANDLE and NOT_INITIALIZED require diagnosis, not a blind retry. */
     return status;
 }
 
