@@ -111,12 +111,19 @@ MSG_ID_T ENT_LogSetOption(ENT_LOG logHandle, ENT_LOG_OPTIONS_E option, const voi
         }
 
         case ENT_LOG_BUFFER_E:
-            log->isBuffer = *(bool*)arg;
+        {
+            bool enabled = *(const bool*)arg;
+            /* Repeated enable must not forget records already in stdio. */
+            if(log->isBuffer != enabled)
+            {
+                log->isBuffer = enabled;
+                log->pendingFlushes = 0;
+                log->lastFlushMs = iENT_LogNowMs();
+            }
             iENT_LogFastFlagSet(&log->isBufferFast, log->isBuffer ? 1 : 0);
-            log->pendingFlushes = 0;
-            log->lastFlushMs = iENT_LogNowMs();
             startBufferThread = log->isBuffer && !log->bufferThreadStarted;
             break;
+        }
 
         case ENT_LOG_LEVEL_E:
         {
@@ -152,6 +159,16 @@ MSG_ID_T ENT_LogSetOption(ENT_LOG logHandle, ENT_LOG_OPTIONS_E option, const voi
             }
             log->flushIntervalMs = flushIntervalMs;
             log->lastFlushMs = iENT_LogNowMs();
+            /* A worker may be in the old timed or indefinite wait. Recompute
+             * the deadline from this option update, as for subsequent writes. */
+            if(log->bufferThreadStarted && log->pendingFlushes > 0)
+            {
+#ifdef _WIN32
+                WakeConditionVariable(&log->bufferCv);
+#else
+                pthread_cond_signal(&log->bufferCv);
+#endif
+            }
             break;
         }
 

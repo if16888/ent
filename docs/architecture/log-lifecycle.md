@@ -68,6 +68,12 @@ safe after `ENT_LogCtxClose()`.
 flush 语义由内部 writer 线程、flush batch / interval 配置和 close 路径共同承担：
 
 - 普通写入会按 batch / interval 触发刷新。
+- `ENT_LOG_FLUSH_INTERVAL_E` 的参数为非负毫秒数。每次成功设置（包括重复设置相同值）从设置时刻重计周期；
+  0 关闭定时刷新。对已被后台写入但尚未刷新的记录，运行期设置会唤醒等待线程并按新周期处理，
+  不需要额外提交一条记录。新的周期不会被尚未执行的旧到期决定覆盖。
+- `ENT_LOG_BUFFER_E` 重复设置为 true 保留待刷新记录数及计时起点；
+  实际切换缓冲模式、batch 阈值、严重级别强刷及 close 的原有语义不变。
+- 周期设置本身不是同步 flush；底层文件共享模式不变。
 - `ENT_LogCloseHandle()` 会在退出前确保需要持久化的缓冲被刷出。
 - `ENT_LogClose()` 不负责替代句柄 close 的 flush 责任。
 

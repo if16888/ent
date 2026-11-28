@@ -24,6 +24,7 @@
 #include "ient_log.h"
 #include "ient_comm.h"
 #include "ient_runtime.h"
+#include "log_flush_observe.h"
 #include "../example/log_ctx_close.h"
 
 /* Private test hook: not part of the installed public API. */
@@ -2892,10 +2893,17 @@ static int test_buffered_log_flush_interval_writes_without_close(void)
             }
         }
 #ifdef _WIN32
-        if(path_exists(logFilePath))
         {
-            found = 1;
-            break;
+            ENT_LOG_CTX_INTERNAL* log = (ENT_LOG_CTX_INTERNAL*)logHandle;
+            long long bytes;
+            iENT_LogIoLock(log);
+            bytes = iTestLogFileBytes(log->logFp);
+            iENT_LogIoUnlock(log);
+            if(bytes > 0)
+            {
+                found = 1;
+                break;
+            }
         }
 #endif
         test_sleep_ms(10);
