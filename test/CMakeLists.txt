@@ -239,6 +239,8 @@ if(UNIX AND NOT APPLE)
 endif()
 
 add_test(NAME test_ent_thread COMMAND test_ent_thread)
+add_test(NAME test_ent_thread_exit COMMAND test_ent_thread --exit-lifecycle)
+set_tests_properties(test_ent_thread_exit PROPERTIES TIMEOUT 20)
 
 add_executable(
   test_ent_thread_failures

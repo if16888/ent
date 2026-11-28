@@ -23,6 +23,7 @@
 #include <time.h>
 #endif
 #include <stdlib.h>
+#include <stdint.h>
 #include <string.h>
 #include "ent_log.h"
 #include "ent_msg.h"
@@ -46,7 +47,6 @@ typedef struct THREAD_DB
     pthread_t      thId;
     PTHREAD_START_ROUTINE thProc;
     void*          thData;
-    void*          thRet;
     pthread_mutex_t doneMutex;
     pthread_cond_t  doneCv;
     bool            finished;
@@ -65,6 +65,7 @@ enum
 #ifdef ENT_THREAD_TEST_HOOKS
 static void (*sThreadTestBeforeStartHook)(void) = NULL;
 static void (*sThreadTestCloseJoinHook)(void) = NULL;
+static void (*sThreadTestReapHook)(bool, uintptr_t, bool) = NULL;
 
 void iENT_ThreadTestSetBeforeStartHook(void (*hook)(void))
 {
@@ -74,6 +75,13 @@ void iENT_ThreadTestSetBeforeStartHook(void (*hook)(void))
 void iENT_ThreadTestSetCloseJoinHook(void (*hook)(void))
 {
     sThreadTestCloseJoinHook = hook;
+}
+
+/* Owner-side observation in the direct-source test target only.
+ * reaped=false carries the real native exit value; reaped=true is after free. */
+void iENT_ThreadTestSetReapHook(void (*hook)(bool, uintptr_t, bool))
+{
+    sThreadTestReapHook = hook;
 }
 
 static void iENT_ThreadTestBeforeStart(void)
@@ -91,9 +99,38 @@ static void iENT_ThreadTestCloseJoin(void)
         sThreadTestCloseJoinHook();
     }
 }
+#ifdef _WIN32
+static void iENT_ThreadTestJoined(HANDLE handle)
+{
+    if(sThreadTestReapHook != NULL)
+    {
+        DWORD result = 0;
+        BOOL known = GetExitCodeThread(handle, &result);
+        sThreadTestReapHook(false, (uintptr_t)result, known != 0);
+    }
+}
+#else
+static void iENT_ThreadTestJoined(void* result)
+{
+    if(sThreadTestReapHook != NULL)
+    {
+        sThreadTestReapHook(false, (uintptr_t)result, true);
+    }
+}
+#endif
+
+static void iENT_ThreadTestReaped(void)
+{
+    if(sThreadTestReapHook != NULL)
+    {
+        sThreadTestReapHook(true, 0, false);
+    }
+}
 #else
 #define iENT_ThreadTestBeforeStart() ((void)0)
 #define iENT_ThreadTestCloseJoin() ((void)0)
+#define iENT_ThreadTestJoined(result) ((void)0)
+#define iENT_ThreadTestReaped() ((void)0)
 #endif
 
 #ifdef _WIN32
@@ -242,6 +279,18 @@ static int iENT_ThreadCondInit(pthread_cond_t* cond)
 #endif
 }
 
+/* Publish callback completion for both native normal exit paths. The
+ * owner still performs pthread_join before destroying the record. */
+static void iENT_ThreadFinished(void* data)
+{
+    THREAD_DB* thDb = (THREAD_DB*)data;
+
+    pthread_mutex_lock(&thDb->doneMutex);
+    thDb->finished = true;
+    pthread_cond_broadcast(&thDb->doneCv);
+    pthread_mutex_unlock(&thDb->doneMutex);
+}
+
 static void* iENT_ThreadProc(void* data)
 {
     THREAD_DB* thDb = (THREAD_DB*)data;
@@ -266,12 +315,9 @@ static void* iENT_ThreadProc(void* data)
     }
     pthread_mutex_unlock(&thDb->doneMutex);
 
+    pthread_cleanup_push(iENT_ThreadFinished, thDb);
     retVal = thDb->thProc(thDb->thData);
-    pthread_mutex_lock(&thDb->doneMutex);
-    thDb->thRet = retVal;
-    thDb->finished = true;
-    pthread_cond_broadcast(&thDb->doneCv);
-    pthread_mutex_unlock(&thDb->doneMutex);
+    pthread_cleanup_pop(1);
     return retVal;
 }
 #endif
@@ -506,6 +552,7 @@ ENT_PUBLIC MSG_ID_T ENT_ThreadWaitById(ENT_THREAD_ID* tid,ENT_THREAD handle,int 
                 iENT_ThreadEndCall(thCtx);
                 return ENT_THRD_WAIT_FAILED;
         }
+        iENT_ThreadTestJoined(thDb->thHandle);
         CloseHandle(thDb->thHandle);
         thDb->thHandle = NULL;
         thDb->thId = 0;
@@ -513,6 +560,7 @@ ENT_PUBLIC MSG_ID_T ENT_ThreadWaitById(ENT_THREAD_ID* tid,ENT_THREAD handle,int 
         DeleteCriticalSection(&thDb->startLock);
     }
     free(thDb);
+    iENT_ThreadTestReaped();
     iENT_ThreadEndCall(thCtx);
     return reSts;
 }
@@ -587,6 +635,7 @@ ENT_PUBLIC MSG_ID_T ENT_ThreadClose(ENT_THREAD handle)
                 UTL_LockLeave(thCtx->dllLock);
                 return ENT_THRD_WAIT_FAILED;
             }
+            iENT_ThreadTestJoined(thDb->thHandle);
             CloseHandle(thDb->thHandle);
             thDb->thHandle = NULL;
             thDb->thId = 0;
@@ -594,6 +643,7 @@ ENT_PUBLIC MSG_ID_T ENT_ThreadClose(ENT_THREAD handle)
             DeleteCriticalSection(&thDb->startLock);
         }
         free(thDb);
+        iENT_ThreadTestReaped();
     }
     UTL_LockEnter(thCtx->dllLock);
     thCtx->state = ENT_TH_STATE_CLOSED_E;
@@ -689,7 +739,6 @@ ENT_PUBLIC MSG_ID_T ENT_ThreadCreate(ENT_THREAD_ID* tid,ENT_THREAD handle,PTHREA
     memset(tmp,0,sizeof(THREAD_DB));
     tmp->thProc = thProc;
     tmp->thData = thData;
-    tmp->thRet = NULL;
     tmp->finished = false;
     tmp->startState = ENT_THREAD_START_PENDING_E;
     s = pthread_mutex_init(&tmp->doneMutex,NULL);
@@ -868,6 +917,7 @@ ENT_PUBLIC MSG_ID_T ENT_ThreadWaitById(ENT_THREAD_ID* tid,ENT_THREAD handle,int 
                 return ENT_THRD_WAIT_FAILED;
             }
         }
+        iENT_ThreadTestJoined(retVal);
         thDb->thHandle = NULL;
         thDb->thId = 0;
     }
@@ -875,6 +925,7 @@ ENT_PUBLIC MSG_ID_T ENT_ThreadWaitById(ENT_THREAD_ID* tid,ENT_THREAD handle,int 
     pthread_mutex_destroy(&thDb->doneMutex);
     thDb->tag = 0x0;
     free(thDb);
+    iENT_ThreadTestReaped();
     iENT_ThreadEndCall(thCtx);
     return ENT_SYS_NORMAL;
 }
@@ -951,12 +1002,14 @@ ENT_PUBLIC MSG_ID_T ENT_ThreadClose(ENT_THREAD handle)
             UTL_LockLeave(thCtx->dllLock);
             return ENT_THRD_WAIT_FAILED;
         }
+        iENT_ThreadTestJoined(retVal);
         thDb->thHandle = NULL;
         thDb->thId = 0;
         thDb->tag = 0x0;
         pthread_cond_destroy(&thDb->doneCv);
         pthread_mutex_destroy(&thDb->doneMutex);
         free(thDb);
+        iENT_ThreadTestReaped();
     }
     UTL_LockEnter(thCtx->dllLock);
     thCtx->state = ENT_TH_STATE_CLOSED_E;

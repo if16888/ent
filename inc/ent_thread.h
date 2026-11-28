@@ -42,6 +42,11 @@ ENT_PUBLIC MSG_ID_T ENT_ThreadDetachCreate(ENT_THREAD handle,PTHREAD_START_ROUTI
 
 ENT_PUBLIC MSG_ID_T ENT_ThreadCreate(ENT_THREAD_ID* tid,ENT_THREAD handle,PTHREAD_START_ROUTINE thProc,void* thData);
 
+/* Wait and reap return a library status, not the native callback result.
+ * Positive ms waits for completion; ms <= 0 waits without a timeout.
+ * Success clears tid; timeout retains the same tid for retry. On POSIX,
+ * callback return and pthread_exit both publish completion, then the
+ * owner joins the native thread before releasing its record. */
 ENT_PUBLIC MSG_ID_T ENT_ThreadWaitById(ENT_THREAD_ID* tid,ENT_THREAD handle,int ms);
 
 /* Close drains entered calls; callers must prevent new calls once close begins. */

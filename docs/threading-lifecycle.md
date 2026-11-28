@@ -69,7 +69,27 @@ Important behavior:
 - callers that expose the handle to multiple threads need an owner lock that
   serializes shutdown against new public API entry.
 
-Use `ENT_ThreadWaitById()` when the caller needs to wait for a specific thread earlier in the lifecycle. Use a positive timeout with `ENT_ThreadWaitById()` when the caller needs a bounded wait.
+### `ENT_ThreadWaitById()`
+
+Use `ENT_ThreadWaitById()` to wait for and reap a specific joinable thread.
+A successful wait returns `ENT_SYS_NORMAL` and clears the caller's tid slot.
+A positive timeout returns `ENT_THRD_WAIT_TIMEOUT` if completion is not
+observed, and preserves the same tid for a later owner retry. Values of
+`ms <= 0` retain the unbounded-wait behavior.
+
+On POSIX, a managed start routine may finish by returning normally or by
+calling `pthread_exit(value)`. Both publish callback completion. The owner
+still performs the native join before destroying the internal record, so
+native thread-specific cleanup finishes before a successful wait or close
+returns. The positive timeout bounds the wait for the completion predicate;
+it is not a hard deadline for subsequent native join/cleanup. On Windows,
+the native thread handle's signaled state controls completion.
+
+The wait and close APIs return library status codes, not the POSIX pointer
+or Windows DWORD returned by the native thread. To communicate a callback's
+business result, use caller-owned data with the appropriate synchronization
+and lifetime. These normal completion semantics do not introduce a
+cancellation contract.
 
 ## Thread pool
 
