@@ -3422,6 +3422,125 @@ static bool test_close_completed(MSG_ID_T status)
            status == ENT_LOG_PATH_FAILED;
 }
 
+static int test_log_service_registration_cycle(const char* dir)
+{
+    ENT_LOG_CTX ctx = NULL;
+    ENT_LOG handle = NULL;
+    bool defaultOpen = false;
+    MSG_ID_T status;
+    int failed = 0;
+
+    if(expect_true(ENT_LogCtxInit(&ctx) == ENT_LOG_NOT_INITIALIZED && ctx == NULL,
+                   "closed service must reject context registration") ||
+       expect_true(ENT_LogCtxInit(NULL) == ENT_LOG_NOT_INITIALIZED,
+                   "closed service retains context-init error precedence") ||
+       expect_true(ENT_LogInitHandle(NULL, "RegistryDefault", dir) == ENT_LOG_NOT_INITIALIZED,
+                   "closed service must reject default registration") ||
+       expect_true(ENT_LogInitHandle(&handle, "RegistryExplicit", dir) == ENT_LOG_NOT_INITIALIZED && handle == NULL,
+                   "closed service must reject explicit registration"))
+    {
+        return -1;
+    }
+    if(expect_true(ENT_LogInit() == ENT_SYS_NORMAL, "service must initialize"))
+    {
+        return -1;
+    }
+    failed += expect_true(ENT_LogInit() == ENT_LOG_NON_FATAL,
+                          "duplicate service init must not add ownership");
+    failed += expect_true(ENT_LogCtxInit(NULL) == ENT_LOG_BAD_ARGUMENT,
+                          "open service must reject a missing context output");
+    if(failed)
+    {
+        goto cleanup;
+    }
+
+    status = ENT_LogCtxInit(&ctx);
+    if(expect_true(status == ENT_SYS_NORMAL && ctx != NULL, "register empty context"))
+    {
+        if(ctx != NULL) return -1;
+        failed++;
+        goto cleanup;
+    }
+    status = ENT_LogInitHandle(NULL, "RegistryDefault", dir);
+    if(expect_true(status == ENT_SYS_NORMAL, "register default handle"))
+    {
+        if(status == ENT_LOG_NON_FATAL) return -1;
+        failed++;
+        goto cleanup;
+    }
+    defaultOpen = true;
+    status = ENT_LogInitHandle(&handle, "RegistryExplicit", dir);
+    if(expect_true(status == ENT_SYS_NORMAL && handle != NULL, "register explicit handle"))
+    {
+        if(handle != NULL) return -1;
+        failed++;
+        goto cleanup;
+    }
+    if(expect_true(ENT_LogClose() == ENT_LOG_IN_USE, "registered objects must keep the service open"))
+    {
+        return -1;
+    }
+
+cleanup:
+    /* All objects are fixture owned; stop if their close disposition is unknown. */
+    if(defaultOpen)
+    {
+        status = ENT_LogCloseHandle(NULL);
+        if(!test_close_completed(status)) return -1;
+        failed += expect_true(status == ENT_SYS_NORMAL, "release default handle normally");
+        if((handle != NULL || ctx != NULL) &&
+           expect_true(ENT_LogClose() == ENT_LOG_IN_USE, "remaining objects must keep the service open"))
+        {
+            return -1;
+        }
+    }
+    if(handle != NULL)
+    {
+        status = ENT_LogCloseHandle(handle);
+        if(!test_close_completed(status)) return -1;
+        handle = NULL;
+        failed += expect_true(status == ENT_SYS_NORMAL, "release explicit handle normally");
+        if(ctx != NULL && expect_true(ENT_LogClose() == ENT_LOG_IN_USE, "empty context must keep the service open"))
+        {
+            return -1;
+        }
+    }
+    if(ctx != NULL)
+    {
+        status = ENT_LogCtxClose(ctx);
+        if(!test_close_completed(status)) return -1;
+        ctx = NULL;
+        failed += expect_true(status == ENT_SYS_NORMAL, "release empty context normally");
+    }
+    if(expect_true(ENT_LogClose() == ENT_SYS_NORMAL, "last release must permit service close") ||
+       expect_true(ENT_LogClose() == ENT_LOG_NOT_INITIALIZED, "repeated service close must report closed state"))
+    {
+        return -1;
+    }
+    return failed;
+}
+
+static int test_log_service_registration_order(void)
+{
+    char dir[256];
+    int i, failed = 0;
+
+    if(make_temp_dir(dir, sizeof(dir)) != 0) return 1;
+    /* The second ordinary cycle verifies that the service and registry can be reused. */
+    for(i = 0; i < 2; ++i)
+    {
+        int result = test_log_service_registration_cycle(dir);
+        if(result < 0) return -1;
+        failed += result;
+        if(result == 0)
+        {
+            printf("PASS service registry cycle %d\n", i + 1);
+        }
+    }
+    remove_dir_contents(dir);
+    return failed;
+}
+
 static int test_buffered_path_close(TEST_PATH_CLOSE target, const char* name)
 {
     ENT_LOG_CTX ctx = NULL;
@@ -3857,10 +3976,15 @@ DONE:
 int main(int argc, char** argv)
 {
     int failures = 0;
+    int registryFailures;
 
     if(argc == 2 && strcmp(argv[1], "--path-close-contract") == 0)
     {
         return test_log_path_close_contract() ? EXIT_FAILURE : EXIT_SUCCESS;
+    }
+    if(argc == 2 && strcmp(argv[1], "--service-registry-order") == 0)
+    {
+        return test_log_service_registration_order() ? EXIT_FAILURE : EXIT_SUCCESS;
     }
     if(argc != 1)
     {
@@ -3872,6 +3996,12 @@ int main(int argc, char** argv)
     {
         return EXIT_FAILURE;
     }
+    registryFailures = test_log_service_registration_order();
+    if(registryFailures < 0)
+    {
+        return EXIT_FAILURE;
+    }
+    failures += registryFailures;
 
     failures += test_log_rejects_uninitialized_calls();
     failures += test_ctx_completed_io_error_releases_context();

@@ -60,12 +60,15 @@ typedef enum
 extern "C" {
 #endif
 
+/* Repeat init returns ENT_LOG_NON_FATAL; service init is not reference counted. */
 ENT_PUBLIC MSG_ID_T  ENT_LogInit(void);
 
-/* Service close requires no live handles or explicit contexts. */
+/* Service close returns ENT_LOG_IN_USE while registered handles or explicit
+ * contexts remain. After successful close, direct registration requires init. */
 ENT_PUBLIC MSG_ID_T  ENT_LogClose(void);
 
-/* Output-only slot: cleared on failure; close any live handle before reusing it. */
+/* Requires an initialized service; otherwise ENT_LOG_NOT_INITIALIZED.
+ * Output-only slot: cleared on failure; close any live handle before reusing it. */
 ENT_PUBLIC MSG_ID_T  ENT_LogInitHandle(ENT_LOG* pLogHandle,const char* moduleName,const char* logPath);
 
 /*
@@ -76,6 +79,8 @@ ENT_PUBLIC MSG_ID_T  ENT_LogInitHandle(ENT_LOG* pLogHandle,const char* moduleNam
  * explicit handles with ENT_LOG_BAD_HANDLE. Use the non-context ENT_Log* APIs
  * for default handles and handles created by ENT_LogInitHandle().
  */
+/* Requires an initialized service; otherwise ENT_LOG_NOT_INITIALIZED.
+ * Writes *pCtx only on success. */
 ENT_PUBLIC MSG_ID_T  ENT_LogCtxInit(ENT_LOG_CTX* pCtx);
 
 /* Close drains entered ctx calls; callers must prevent new calls once close begins.

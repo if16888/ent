@@ -37,7 +37,7 @@ limit, and cumulative rejected-message count.
 | `ENT_LogSetOption()` | `ENT_SYS_NORMAL` | N/A | `ENT_LOG_BAD_ARGUMENT` for bad arguments or invalid option values | `ENT_LOG_NOT_INITIALIZED` | `ENT_LOG_BAD_HANDLE` for invalid handles | `ENT_LOG_IN_USE` when the handle is not `ACTIVE` | `ENT_LOG_ALLOC_FAILED` when option processing allocates memory and that allocation fails | `ENT_LOG_PATH_FAILED` when path validation or creation fails | N/A | `ENT_LOG_THREAD_FAILED` when enabling the buffer thread fails | `ENT_LOG_IO_FAILED` for file option IO failures |
 | `ENT_LogRaw()` | `ENT_SYS_NORMAL` | N/A | `ENT_LOG_BAD_ARGUMENT` for malformed format input | `ENT_LOG_NOT_INITIALIZED` | `ENT_LOG_BAD_HANDLE` for invalid handles | `ENT_LOG_IN_USE` when the handle is closing | `ENT_LOG_ALLOC_FAILED` when format expansion allocates memory and fails | N/A | `ENT_LOG_FORMAT_FAILED` for format expansion failures | N/A | `ENT_LOG_IO_FAILED` for write/flush failures |
 | `ENT_LogFatal()` / `ENT_LogError()` / `ENT_LogWarn()` / `ENT_LogPrint()` / `ENT_LogDebug()` | `ENT_SYS_NORMAL` | `ENT_LOG_NON_FATAL` when filtered by log level | `ENT_LOG_BAD_ARGUMENT` for malformed format input | `ENT_LOG_NOT_INITIALIZED` | `ENT_LOG_BAD_HANDLE` for invalid handles | `ENT_LOG_IN_USE` when the handle is closing | `ENT_LOG_ALLOC_FAILED` when format expansion or line buffering fails | N/A | `ENT_LOG_FORMAT_FAILED` for prefix or message format failures | N/A | `ENT_LOG_IO_FAILED` for write/flush failures |
-| `ENT_LogCtxInit()` | `ENT_SYS_NORMAL` | N/A | `ENT_LOG_BAD_ARGUMENT` for missing context pointer | `ENT_LOG_NOT_INITIALIZED` | N/A | N/A | `ENT_LOG_ALLOC_FAILED` | `ENT_LOG_PATH_FAILED` | N/A | N/A | N/A |
+| `ENT_LogCtxInit()` | `ENT_SYS_NORMAL` | N/A | `ENT_LOG_BAD_ARGUMENT` for missing context pointer | `ENT_LOG_NOT_INITIALIZED` | N/A | N/A | `ENT_LOG_ALLOC_FAILED` | N/A | N/A | `ENT_LOG_THREAD_FAILED` for POSIX condition-variable initialization failure | N/A |
 | `ENT_LogCtxClose()` | `ENT_SYS_NORMAL` | N/A | N/A | `ENT_LOG_NOT_INITIALIZED` | `ENT_LOG_BAD_HANDLE` for failed context validation | `ENT_LOG_IN_USE` when another call is closing the context or its owned handle | N/A | `ENT_LOG_PATH_FAILED` from buffered rollover (close completed) | N/A | `ENT_LOG_THREAD_FAILED` if worker teardown fails (close incomplete) | `ENT_LOG_IO_FAILED` from write/flush/file close (close completed) |
 | `ENT_LogCtxInitHandle()` | `ENT_SYS_NORMAL` | Propagates `ENT_LOG_NON_FATAL` from `ENT_LogInitHandle()` | `ENT_LOG_BAD_ARGUMENT` for missing arguments | `ENT_LOG_NOT_INITIALIZED` | `ENT_LOG_BAD_HANDLE` for invalid context or duplicate context handle | N/A | `ENT_LOG_ALLOC_FAILED` | `ENT_LOG_PATH_FAILED` | N/A | N/A | N/A |
 | `ENT_LogCtxSetOption()` | `ENT_SYS_NORMAL` | N/A | `ENT_LOG_BAD_ARGUMENT` for missing arguments | `ENT_LOG_NOT_INITIALIZED` | `ENT_LOG_BAD_HANDLE` for invalid context/handle relationship | `ENT_LOG_IN_USE` when the handle is not `ACTIVE` | `ENT_LOG_ALLOC_FAILED` | `ENT_LOG_PATH_FAILED` | N/A | `ENT_LOG_THREAD_FAILED` | `ENT_LOG_IO_FAILED` |
@@ -48,6 +48,20 @@ limit, and cumulative rejected-message count.
 pointer and otherwise follows the handle lifecycle errors above.
 `ENT_LogCtxGetBufferStats()` also rejects handles not owned by the supplied
 context with `ENT_LOG_BAD_HANDLE`.
+
+## Service registration
+
+Service init/close and direct context, default-handle and explicit-handle
+registration use the same registry lock for the service-state decision and
+successful registration. A registered object keeps the service open until
+its release; `ENT_LogClose()` returns `ENT_LOG_IN_USE` while any such object
+remains. After successful service close and before another `ENT_LogInit()`,
+`ENT_LogCtxInit()` and `ENT_LogInitHandle()` return `ENT_LOG_NOT_INITIALIZED`.
+Repeating `ENT_LogInit()` returns `ENT_LOG_NON_FATAL` without adding a
+reference. `ENT_LogCtxInit()` writes its output only on success;
+`ENT_LogInitHandle()` clears a non-NULL output slot on failure.
+The ordering is for service state and registration, not a change to other
+calls' existing owner synchronization requirements.
 
 ## Context Handle Ownership
 
@@ -99,7 +113,7 @@ diagnostics.
 - `ACTIVE`: writes and option updates are allowed.
 - `CLOSING`: new writers and option updates are rejected with `ENT_LOG_IN_USE`.
 - `CLOSED`: the handle is invalid and must not be reused.
-- Service close must happen after all live handles have been closed.
+- Service close must happen after all live handles and explicit contexts have been closed.
 
 ## Notes
 

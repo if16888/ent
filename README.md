@@ -575,12 +575,13 @@ SQLite 参数化单语句写入的完成回调与普通 raw 写入的受影响�
 
 `ENT_LogClose()` 关闭的是日志服务本身，不是单个句柄。
 
-当仍有 live log handle 时会拒绝关闭并返回 busy/in-use 风格错误（当前为 `-3`）。推荐顺序是：
+当仍有 live log handle 或显式 context 时会返回 `ENT_LOG_IN_USE`。推荐顺序是：
 
-1. 先关闭所有日志句柄（包括默认句柄和私有句柄）
+1. 先关闭所有日志句柄（包括默认和显式句柄）及显式 context
 2. 再调用 `ENT_LogClose()` 关闭日志服务
 
-`ENT_LogClose()` 只负责 service 级别资源收口，不会替代 `ENT_LogCloseHandle()` 去强行回收仍在使用中的句柄。
+`ENT_LogClose()` 只负责 service 级别资源收口，不会强行回收仍在使用中的对象。
+成功关闭后，直接创建 context 或日志句柄会返回 `ENT_LOG_NOT_INITIALIZED`，直至再次 `ENT_LogInit()`。
 
 更完整的日志生命周期说明见 [docs/architecture/log-lifecycle.md](docs/architecture/log-lifecycle.md)。
 

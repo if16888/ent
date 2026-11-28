@@ -9,7 +9,7 @@
 
 - 对外明确区分日志 service 和日志 handle。
 - 句柄 close 必须等待在途 writer 退出，再停止 buffer thread、flush/close 文件并释放资源。
-- service close 只能在没有 live handle 时进行，不应强行回收仍在使用中的句柄。
+- service close 只能在没有 live handle 或显式 context 时进行，不应强行回收仍在使用中的对象。
 - context-owned handle 与 default handle 的 ownership 关系必须可审计。
 
 ## 生命周期状态
@@ -27,21 +27,24 @@
 ## Service-level / Handle-level
 
 The log service mutex has process lifetime and is never destroyed by
-`ENT_LogClose()`. Service state is changed while that mutex is held, so an
-entry racing with service close cannot lock a destroyed synchronization
-object. `ENT_LogClose()` still rejects live handles and contexts; callers must
-not treat service close as a forceful reclamation operation.
+`ENT_LogClose()`. Service init/close and direct context, default-handle and
+explicit-handle registration use the same registry lock to decide service
+state and publish successful registrations and counts. A live registered
+object keeps the service open until release. `ENT_LogClose()` still rejects
+live handles and contexts; callers must not treat service close as a forceful
+reclamation operation.
 
-The service lock lifetime guarantee protects the global entry point. It does
-not make a raw log handle safe after `ENT_LogCloseHandle()` or a raw context
-safe after `ENT_LogCtxClose()`.
+This ordering applies to service state and registration, not to the start
+time of calls or to other API ownership rules. Callers must still synchronize
+object use and teardown; a released raw handle or context cannot be used.
 
 ### `ENT_LogInit()` / `ENT_LogClose()`
 
 - 这一组操作管理的是日志 service 本身。
-- `ENT_LogInit()` 负责把日志服务拉起。
+- `ENT_LogInit()` 负责把日志服务拉起，重复初始化返回 `ENT_LOG_NON_FATAL`，不会增加引用计数。
 - `ENT_LogClose()` 负责把日志服务整体收口。
-- 当仍有 live log handle 或显式 context 存在时，`ENT_LogClose()` 必须拒绝关闭。
+- 当仍有 live log handle 或显式 context 存在时，`ENT_LogClose()` 返回 `ENT_LOG_IN_USE`。
+- 服务成功关闭后、再次初始化前，`ENT_LogCtxInit()` 和 `ENT_LogInitHandle()` 返回 `ENT_LOG_NOT_INITIALIZED`。
 
 ### `ENT_LogInitHandle()` / `ENT_LogCloseHandle()`
 
@@ -103,7 +106,7 @@ using the closing handle.
 
 - 默认 handle 和 context-owned handle 不要混用。
 - 不要在句柄进入 `CLOSING` 后继续写入或更新 option。
-- 先 close 所有句柄，再 close service。
+- 先 close 所有句柄及显式 context，再 close service。
 - 若需要把日志作为嵌入式 SDK 使用，优先遵守 ownership 边界，不要自行缓存已关闭句柄的 raw copy。
 
 ## 相关文档
