@@ -33,10 +33,11 @@
   was a string must check for NULL before dereferencing it. Callback storage
   remains borrowed for the callback duration; API signatures and ABI are
   unchanged.
-- SQLite parameterized single-statement write callbacks now report zero
-  affected rows for ordinary DDL and transaction control instead of reusing
-  a previous DML count. Successful DML still reports directly affected rows
-  at execution; a later rollback does not revise earlier callbacks.
+- SQLite parameterized single-statement write callbacks now match the raw
+  write contract: report zero when the connection's total change count is
+  unchanged (including ordinary DDL and transaction control), otherwise
+  use SQLite's direct change count. A later rollback does not revise
+  earlier statement callbacks.
 
 ## DB handle migration from historical auto-replacement
 
