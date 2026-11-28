@@ -5,6 +5,7 @@
 #include <stdint.h>
 #ifdef _WIN32
 #include <Windows.h>
+static SRWLOCK s_test_lock = SRWLOCK_INIT;
 #else
 #include <pthread.h>
 #include <time.h>
@@ -771,7 +772,9 @@ MSG_ID_T UTL_LockInitEx(UTL_LOCK* lock, const char* name, UTL_LOCK_TYPE_T type)
 MSG_ID_T UTL_LockEnter(UTL_LOCK lock)
 {
     (void)lock;
-#ifndef _WIN32
+#ifdef _WIN32
+    AcquireSRWLockExclusive(&s_test_lock);
+#else
     if(pthread_mutex_lock(&s_test_lock) != 0) return -1;
 #endif
     return 0;
@@ -779,18 +782,16 @@ MSG_ID_T UTL_LockEnter(UTL_LOCK lock)
 
 MSG_ID_T UTL_LockEnterEx(UTL_LOCK lock, UTL_LOCK_RW_TYPE_T rwType)
 {
-    (void)lock;
     (void)rwType;
-#ifndef _WIN32
-    if(pthread_mutex_lock(&s_test_lock) != 0) return -1;
-#endif
-    return 0;
+    return UTL_LockEnter(lock);
 }
 
 MSG_ID_T UTL_LockLeave(UTL_LOCK lock)
 {
     (void)lock;
-#ifndef _WIN32
+#ifdef _WIN32
+    ReleaseSRWLockExclusive(&s_test_lock);
+#else
     if(pthread_mutex_unlock(&s_test_lock) != 0) return -1;
 #endif
     return 0;
@@ -798,12 +799,8 @@ MSG_ID_T UTL_LockLeave(UTL_LOCK lock)
 
 MSG_ID_T UTL_LockLeaveEx(UTL_LOCK lock, UTL_LOCK_RW_TYPE_T rwType)
 {
-    (void)lock;
     (void)rwType;
-#ifndef _WIN32
-    if(pthread_mutex_unlock(&s_test_lock) != 0) return -1;
-#endif
-    return 0;
+    return UTL_LockLeave(lock);
 }
 
 MSG_ID_T UTL_LockClose(UTL_LOCK* lock)
@@ -855,16 +852,13 @@ MSG_ID_T UTL_CVWait(UTL_CV cv, UTL_LOCK lock, int ms, UTL_LOCK_RW_TYPE_T rwType)
         {
             test_flag_store(&s_close_wait_entered, 1);
         }
-#ifndef _WIN32
-        pthread_mutex_unlock(&s_test_lock);
-#endif
+        /* A blocking wait returns with the same fixture lock held. */
+        (void)UTL_LockLeave(lock);
         while(!test_flag_load(&s_block_wait_released))
         {
             iENT_TestSleepMs(1);
         }
-#ifndef _WIN32
-        pthread_mutex_lock(&s_test_lock);
-#endif
+        (void)UTL_LockEnter(lock);
         return 0;
     }
     if(s_auto_stop_after_wait)
