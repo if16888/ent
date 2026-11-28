@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdint.h>
 #include <string.h>
 #include <time.h>
 #ifdef _WIN32
@@ -16,6 +17,7 @@
 #ifdef ENT_THREAD_TEST_HOOKS
 extern void iENT_ThreadTestSetBeforeStartHook(void (*hook)(void));
 extern void iENT_ThreadTestSetCloseJoinHook(void (*hook)(void));
+extern void iENT_ThreadTestSetReapHook(void (*hook)(bool, uintptr_t, bool));
 #endif
 
 ENT_CTX gEntCtx;
@@ -860,9 +862,315 @@ CLEANUP:
 #endif
 }
 
-int main(void)
+#ifdef ENT_THREAD_TEST_HOOKS
+/* Real normal exit fixtures. The owner alone reads the observation counters,
+ * after the native join or the synchronous owner close has completed. */
+typedef struct
+{
+    TEST_RESULT_EVENT entered;
+    TEST_RESULT_EVENT release;
+    bool explicitExit;
+    int token;
+    int callbackHits;
+#ifndef _WIN32
+    pthread_key_t key;
+    TEST_RESULT_EVENT cleanupDone;
+    int cleanupHits;
+#endif
+} TEST_EXIT_CTX;
+
+static unsigned int s_exit_join_hits;
+static unsigned int s_exit_reap_hits;
+static unsigned int s_exit_close_join_hits;
+static uintptr_t s_exit_result;
+static bool s_exit_result_known;
+static TEST_RESULT_EVENT* s_exit_close_release;
+
+static void test_exit_reap_hook(bool reaped, uintptr_t result, bool known)
+{
+    if(reaped)
+    {
+        ++s_exit_reap_hits;
+    }
+    else
+    {
+        ++s_exit_join_hits;
+        s_exit_result = result;
+        s_exit_result_known = known;
+    }
+}
+
+static void test_exit_close_join_hook(void)
+{
+    ++s_exit_close_join_hits;
+    test_result_event_publish(s_exit_close_release, ENT_SYS_NORMAL);
+}
+
+#ifndef _WIN32
+static void test_exit_tls_cleanup(void* data)
+{
+    TEST_EXIT_CTX* ctx = (TEST_EXIT_CTX*)data;
+    ++ctx->cleanupHits;
+    test_result_event_publish(&ctx->cleanupDone, ENT_SYS_NORMAL);
+}
+
+static int test_exit_cleanup_observed(TEST_EXIT_CTX* ctx)
+{
+    int completed;
+    pthread_mutex_lock(&ctx->cleanupDone.lock);
+    completed = ctx->cleanupDone.completed;
+    pthread_mutex_unlock(&ctx->cleanupDone.lock);
+    return completed;
+}
+#endif
+
+static TEST_EXIT_CTX* test_exit_ctx_create(bool explicitExit)
+{
+    TEST_EXIT_CTX* ctx = (TEST_EXIT_CTX*)calloc(1, sizeof(*ctx));
+    if(ctx == NULL)
+    {
+        return NULL;
+    }
+    ctx->explicitExit = explicitExit;
+    ctx->token = explicitExit ? 29 : 17;
+    if(test_result_event_init(&ctx->entered) != 0)
+    {
+        free(ctx);
+        return NULL;
+    }
+    if(test_result_event_init(&ctx->release) != 0)
+    {
+        test_result_event_destroy(&ctx->entered);
+        free(ctx);
+        return NULL;
+    }
+#ifndef _WIN32
+    if(test_result_event_init(&ctx->cleanupDone) != 0)
+    {
+        test_result_event_destroy(&ctx->release);
+        test_result_event_destroy(&ctx->entered);
+        free(ctx);
+        return NULL;
+    }
+    if(pthread_key_create(&ctx->key, test_exit_tls_cleanup) != 0)
+    {
+        test_result_event_destroy(&ctx->cleanupDone);
+        test_result_event_destroy(&ctx->release);
+        test_result_event_destroy(&ctx->entered);
+        free(ctx);
+        return NULL;
+    }
+#endif
+    return ctx;
+}
+
+static int test_exit_ctx_destroy(TEST_EXIT_CTX* ctx)
+{
+    int failed = 0;
+#ifndef _WIN32
+    failed = expect_true(pthread_key_delete(ctx->key) == 0, "delete fixture TLS key");
+    test_result_event_destroy(&ctx->cleanupDone);
+#endif
+    test_result_event_destroy(&ctx->release);
+    test_result_event_destroy(&ctx->entered);
+    free(ctx);
+    return failed;
+}
+
+#ifdef _WIN32
+static DWORD WINAPI test_exit_thread(void* data)
+#else
+static void* test_exit_thread(void* data)
+#endif
+{
+    TEST_EXIT_CTX* ctx = (TEST_EXIT_CTX*)data;
+    ++ctx->callbackHits;
+#ifndef _WIN32
+    if(pthread_setspecific(ctx->key, ctx) != 0)
+    {
+        test_result_event_publish(&ctx->entered, ENT_THRD_CREATE_FAILED);
+        return NULL;
+    }
+#endif
+    test_result_event_publish(&ctx->entered, ENT_SYS_NORMAL);
+    (void)test_result_event_wait(&ctx->release);
+#ifdef _WIN32
+    if(ctx->explicitExit)
+    {
+        ExitThread((DWORD)ctx->token);
+    }
+    return (DWORD)ctx->token;
+#else
+    if(ctx->explicitExit)
+    {
+        pthread_exit(&ctx->token);
+    }
+    return &ctx->token;
+#endif
+}
+
+static int test_exit_case(bool explicitExit, bool closeOwner)
+{
+    TEST_EXIT_CTX* ctx = test_exit_ctx_create(explicitExit);
+    ENT_THREAD handle = NULL;
+    ENT_THREAD_ID tid = NULL;
+    ENT_THREAD_ID originalTid;
+    MSG_ID_T sts;
+    uintptr_t expected;
+    int failed = 0;
+    const char* mode = explicitExit ? "explicit-exit" : "return";
+    const char* reap = closeOwner ? "owner-close" : "finite-wait";
+
+    printf("Thread case: %s / %s\n", mode, reap);
+    fflush(stdout);
+    if(expect_true(ctx != NULL, "initialize normal exit fixture"))
+    {
+        return 1;
+    }
+#ifdef _WIN32
+    expected = (uintptr_t)ctx->token;
+#else
+    expected = (uintptr_t)&ctx->token;
+#endif
+    s_exit_join_hits = 0;
+    s_exit_reap_hits = 0;
+    s_exit_close_join_hits = 0;
+    s_exit_result = 0;
+    s_exit_result_known = false;
+    iENT_ThreadTestSetReapHook(test_exit_reap_hook);
+
+    if(expect_true(ENT_ThreadInit(&handle) == ENT_SYS_NORMAL, "initialize thread service"))
+    {
+        test_exit_ctx_destroy(ctx);
+        return 1;
+    }
+    if(expect_true(ENT_ThreadCreate(closeOwner ? NULL : &tid, handle,
+                                   test_exit_thread, ctx) == ENT_SYS_NORMAL,
+                   "create normal joinable callback"))
+    {
+        ENT_ThreadClose(handle);
+        test_exit_ctx_destroy(ctx);
+        return 1;
+    }
+    if(expect_true(test_result_event_wait(&ctx->entered) == ENT_SYS_NORMAL,
+                   "callback entered with its local resources initialized"))
+    {
+        test_result_event_publish(&ctx->release, ENT_SYS_NORMAL);
+        return 1;
+    }
+
+    if(closeOwner)
+    {
+        /* Close owns a separate, still-registered record. Release the
+         * callback only after Close reaches its actual join boundary. */
+        s_exit_close_release = &ctx->release;
+        iENT_ThreadTestSetCloseJoinHook(test_exit_close_join_hook);
+        sts = ENT_ThreadClose(handle);
+        iENT_ThreadTestSetCloseJoinHook(NULL);
+        s_exit_close_release = NULL;
+        if(expect_true(sts == ENT_SYS_NORMAL, "owner close must join and release the callback"))
+        {
+            test_result_event_publish(&ctx->release, ENT_SYS_NORMAL);
+            return 1;
+        }
+        handle = NULL;
+        failed += expect_true(s_exit_close_join_hits == 1,
+                              "owner close must reach one join boundary");
+    }
+    else
+    {
+        originalTid = tid;
+        sts = ENT_ThreadWaitById(&tid, handle, 5);
+        if(expect_true(sts == ENT_THRD_WAIT_TIMEOUT && tid == originalTid &&
+                       tid != NULL && s_exit_join_hits == 0 && s_exit_reap_hits == 0,
+                       "gated callback must time out with the same retryable tid"))
+        {
+            test_result_event_publish(&ctx->release, ENT_SYS_NORMAL);
+            return 1;
+        }
+        test_result_event_publish(&ctx->release, ENT_SYS_NORMAL);
+        sts = ENT_ThreadWaitById(&tid, handle, 1000);
+        if(sts != ENT_SYS_NORMAL)
+        {
+            fprintf(stderr, "completed callback wait status=%d, same tid=%d, joins=%u, reaps=%u\n",
+                    (int)sts, tid == originalTid, s_exit_join_hits, s_exit_reap_hits);
+#ifndef _WIN32
+            fprintf(stderr, "native TLS cleanup observed=%d\n", test_exit_cleanup_observed(ctx));
+#endif
+            /* Isolated, fail-fast fixture: do not attempt an unbounded
+             * close when this completion check has failed. Leave the
+             * callback storage alive until the test process exits. */
+            return 1;
+        }
+        failed += expect_true(tid == NULL, "successful join must clear the tid");
+        failed += expect_true(s_exit_join_hits == 1 && s_exit_reap_hits == 1,
+                              "wait must reclaim the record once before service close");
+        if(expect_true(ENT_ThreadClose(handle) == ENT_SYS_NORMAL,
+                       "close service after individual join"))
+        {
+            return 1;
+        }
+        handle = NULL;
+    }
+
+    failed += expect_true(s_exit_join_hits == 1 && s_exit_result_known &&
+                          s_exit_result == expected,
+                          "actual native join must retain the callback's result");
+    failed += expect_true(s_exit_reap_hits == 1,
+                          "the joined record must be reclaimed exactly once");
+    failed += expect_true(ctx->callbackHits == 1, "callback must run once");
+#ifndef _WIN32
+    failed += expect_true(ctx->cleanupHits == 1 && test_exit_cleanup_observed(ctx),
+                          "native TLS destructor must run once before owner returns");
+#endif
+    iENT_ThreadTestSetReapHook(NULL);
+    failed += test_exit_ctx_destroy(ctx);
+    if(!failed)
+    {
+        printf("PASS %s / %s: native value, one join, one record free",
+               mode, reap);
+#ifndef _WIN32
+        printf(", one TLS cleanup");
+#endif
+        puts("");
+    }
+    return failed != 0;
+}
+
+static int test_exit_lifecycle(bool finiteOnly)
+{
+    if(test_exit_case(false, false) || test_exit_case(true, false))
+    {
+        return EXIT_FAILURE;
+    }
+    if(!finiteOnly && (test_exit_case(false, true) || test_exit_case(true, true)))
+    {
+        return EXIT_FAILURE;
+    }
+    return EXIT_SUCCESS;
+}
+#endif
+
+int main(int argc, char** argv)
 {
     int failures = 0;
+
+#ifdef ENT_THREAD_TEST_HOOKS
+    if(argc == 2 && strcmp(argv[1], "--exit-lifecycle") == 0)
+    {
+        return test_exit_lifecycle(false);
+    }
+    if(argc == 2 && strcmp(argv[1], "--exit-finite-only") == 0)
+    {
+        return test_exit_lifecycle(true);
+    }
+#else
+    (void)argv;
+#endif
+    if(argc != 1)
+    {
+        return EXIT_FAILURE;
+    }
 
     failures += test_thread_init_rejects_null_pointer();
     failures += test_thread_detach_create_rejects_invalid_handle();
