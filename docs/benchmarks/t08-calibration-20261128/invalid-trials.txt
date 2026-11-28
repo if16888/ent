@@ -1,0 +1,19 @@
+short-rejected
+us:2:1000000 trial 1: benchmark failed rc=1
+stdout:
+timer_sample timer=0 hits=1 sampled_hits=1 intervals=0 delete_ns=931558
+timer_sample timer=1 hits=1 sampled_hits=1 intervals=0 delete_ns=1182700
+
+stderr:
+insufficient samples or missing deadline trace: min_timer_intervals=0 intervals=0 lags=0 sampled_hits=2
+
+
+truncated-rejected
+us:1:1000 trial 1: benchmark failed rc=1
+stdout:
+timer_sample timer=0 hits=10975 sampled_hits=8192 intervals=8191 delete_ns=997587
+timer_scale mode=us timers=1 period=1000 duration_ms=11000 hits=10975 intervals=8191 abs_interarrival_error_p50_us=4.765 p95_us=20.558 p99_us=84.886 max_us=2333.231 cpu_process_ms=164.964 wall_ms=11001.201 cpu_pct_single_core=1.50 threads_before=1 threads_active=3 threads_after=1 ru_maxrss_kib=14592 voluntary_ctxt_switches=21959 involuntary_ctxt_switches=7738 delete_p50_us=997.587 delete_p95_us=997.587 delete_p99_us=997.587 delete_max_us=997.587 timer_close_us=0.283
+timer_measure measurement_version=2 sampled_hits=8192 truncated_hits=2783 min_timer_intervals=8191 delete_samples=1 steady_wall_ms=11000.114 steady_cpu_process_ms=164.818 steady_cpu_pct_single_core=1.50 steady_voluntary_ctxt_switches=21957 steady_involuntary_ctxt_switches=7737 fds_before=3 fds_active=3 fds_after=3
+
+stderr:
+callback sample buffer truncated: hits=10975 sampled_hits=8192

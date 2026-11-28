@@ -11,15 +11,30 @@ scheduled-deadline-to-callback latencies. With fixed-delay `ms` timers, callback
 execution time contributes to the observed interval. The CPU figure includes
 create, runtime, deletion and close, uses `CLOCK_PROCESS_CPUTIME_ID`, and can exceed
 100% of a single core. `voluntary_ctxt_switches` and `involuntary_ctxt_switches`
-are process-wide `getrusage(RUSAGE_SELF)` deltas over the same window; for the
-Linux microsecond RT worker they expose the per-timer 1 ms stop-polling wakeups.
+are process-wide `getrusage(RUSAGE_SELF)` deltas. With `measurement_version=2`,
+wall time, process CPU time and switch counters are sampled together immediately
+before creating timers and after closing the timer service. The final snapshots
+precede thread-count settling, sample allocation and sorting. The separate
+`steady_*` metrics cover the wait after all timers are created and before the
+first Delete. The collector divides each voluntary-switch delta by its own
+actual wall time in seconds and the number of timers. These are process-wide
+switches per timer-second, including the two workers in the Linux RT path.
+Version-2 diagnostics use a separate `timer_measure` line so earlier tools can
+still parse the original `timer_scale` line.
 Thread counts use snapshots from
-`/proc/self/status`; they are **not** peak thread counts. `ru_maxrss` is a
-process high-water mark in KiB, not instantaneous RSS or a per-timer allocation.
+`/proc/self/status`. FD snapshots count `/proc/self/fd` entries, excluding the
+directory descriptor used by the snapshot. Both are recorded before Init,
+after all timers are created, and after Close. `ru_maxrss_kib` is the process
+high-water mark at the full window's end, including memory already used before
+the window. Older binaries sampled RSS and context switches after postprocessing.
 
 For each timer, `delete_p50_us`, `delete_p95_us`, `delete_p99_us` and
-`delete_max_us` describe the elapsed wall-clock time inside
-`UTL_TimerDelete` for that timer. `timer_close_us` measures
+`delete_max_us` summarize one Delete operation per timer per trial using
+nearest-rank percentiles. For 1, 16 or 64 timers a single trial's P99 is its
+maximum Delete time. Each `timer_sample` line preserves that timer's
+`delete_ns`, actual callback count, recorded callback count and interval count.
+The collector also reports `delete_operations_us` across all individual Delete
+operations in a scenario, including its sample count and P99. `timer_close_us` measures
 `UTL_TimerClose` **after individual timers have already been deleted**;
 it does not represent the time to drain all active timers.
 Normal POSIX timers use one worker thread each; the Linux microsecond RT
@@ -28,6 +43,16 @@ implementation uses a timer scheduler plus callback worker per timer.
 Jitter can vary with host CPU contention, thermal throttling, scheduler policy,
 and callback overrun. The smoke checks functional completion and basic samples,
 but intentionally does **not** hard-fail on a percentile threshold.
+
+`hits` counts every callback invocation, `sampled_hits` counts stored
+timestamps, and `truncated_hits` records the difference. Reaching the
+8192-entry buffer limit and receiving additional callbacks invalidates the trial.
+Every timer must contribute at least two intervals. For P99 evidence, collect
+at least 100 intervals per trial (across its timers); the empirical P99 from a
+smaller sample is retained for diagnostics. The collector reports
+`sample_quality.p99_eligible_trials`. A Delete operation P99 is likewise marked
+eligible after at least 100 individual deletes. These sample-count floors do not
+establish statistical independence or a confidence interval.
 
 ### Reproduce on Linux
 
@@ -42,10 +67,10 @@ cmake --build build-perf --target perf_timer_scale --parallel 2
 
 Arguments: `ms|us`, timer count (1–128), period in mode units (ms: 1–10000,
 us: 1–1000000 so T08-class 20 ms and 1000 ms periods are measurable),
-duration in milliseconds (250–5000). Pick a duration that yields at least two
+duration in milliseconds (250–120000). Pick a duration that yields at least two
 intervals per timer (for 1000 ms periods use at least 4000 ms) or the smoke
 check reports insufficient samples. The per-timer timestamp buffer is
-capped at 8192; use suitable duration and period to prevent truncation.
+capped at 8192. Use shorter observations for fast periods to fit that buffer.
 
 T08 wakeup/CPU matrix (1/16/64 timers at 1 ms, 20 ms and 1000 ms):
 
@@ -56,6 +81,40 @@ for n in 1 16 64; do
   ./build-perf/bin/perf_timer_scale us "$n" 1000000 4000
 done
 ```
+
+Run the complete T08 resource matrix with current binaries using
+
+```sh
+python3 scripts/timer_baseline.py \
+  --binary build-perf/bin/perf_timer_scale --output-dir timer-results/t08-resource \
+  --profile t08 --trials 20 --pin-first-allowed
+```
+
+The profile selects all nine scenarios with a 4000 ms observation period and
+requires the version-2 measurement and per-timer fields. For timing-tail
+evidence at sparse periods, take separate longer observations with a minimum
+interval count. For example:
+
+```sh
+python3 scripts/timer_baseline.py \
+  --binary build-perf/bin/perf_timer_scale --output-dir timer-results/t08-tail-1 \
+  --scenario us:1:1000000 --duration-ms 105000 --min-intervals 100 \
+  --trials 20 --pin-first-allowed
+python3 scripts/timer_baseline.py \
+  --binary build-perf/bin/perf_timer_scale --output-dir timer-results/t08-tail-16 \
+  --scenario us:16:1000000 --duration-ms 10000 --min-intervals 100 \
+  --trials 20 --pin-first-allowed
+```
+
+Keep the four-second resource observations as a separate dataset. Use these
+same durations, sample requirements, toolchain and affinity for both polling
+and any proposed waiting mechanism. Older benchmark executables support up to
+5000 ms and can still be read in the generic short-run mode.
+
+The [2026-11-28 calibration evidence](benchmarks/t08-calibration-20261128/README.md)
+contains the same-host old/new measurement comparison, per-timer records,
+strict long-period observations and the independent design review for the
+next implementation step.
 
 ### Reproducible 20-run evidence
 
@@ -68,13 +127,26 @@ python3 scripts/timer_baseline.py \
   --trials 20 --duration-ms 1500 --pin-first-allowed
 ```
 
-The default scenarios are `ms:1:20`, `ms:16:20`, `ms:64:20`,
-`ms:128:20` and `us:16:1000`. The output is `samples.csv` (all individual
-runs) and `summary.json` (machine, git commit, CPU affinity, cgroup CPU quota,
-and min/median/P95/max **across trial-level metrics**). These across-trial
-statistics are **not** percentiles of pooled callback samples. Use a new,
-versioned output folder for each hardware/commit/configuration combination;
-do not compare results from unlike runners as if they were paired samples.
+The generic default scenarios remain `ms:1:20`, `ms:16:20`, `ms:64:20`,
+`ms:128:20` and `us:16:1000`. Each collection writes:
+
+- `metadata.json` with the checkout commit, executable SHA-256, affinity,
+  cgroup CPU quota and requested experiment.
+- `samples.csv` with each attempted trial, status, failure reason where present,
+  and the measured values.
+- `timer_samples.csv` with per-timer counts and raw Delete durations for each
+  successfully validated version-2 trial.
+- `summary.json` after all requested trials succeed, including min/median/P95/max
+  across trial-level metrics, sample-count eligibility and pooled Delete
+  operation statistics.
+
+Inter-arrival P99 summaries use the P99 computed within each trial. They
+do not pool callback intervals across trials. Delete operation statistics pool
+the original operations rather than trial P99 values. If a trial fails,
+`error.txt` retains its diagnostics and the completed CSV rows remain available.
+Use a new output folder for each experiment. The collector refuses to overwrite
+its evidence files. Older binaries leave the new fields and per-timer CSV empty;
+the T08 profile and `--min-intervals` require version-2 evidence.
 
 The ARM64 workflow checks 1-run, up-to-128-timer startup and delete smoke
 automatically. Its **Actions → ARM64 Self-hosted Validation → Run workflow**
@@ -127,6 +199,11 @@ latency is epoll removal plus FD close, while ent includes worker termination.
 The prototype's `timer_close_us` also includes joining the dispatcher.
 Consequently these values are resource/feasibility evidence, **not sufficient
 for a production architecture migration**.
+
+The paired collector accepts the version-2 ent binary and earlier timerfd
+output. Each backend retains its measurement fields. The prototype still
+reports RSS after postprocessing, while version-2 ent reports the earlier
+high-water snapshot, so those RSS measurements have different windows.
 
 ### ARM64 20-trial A/B evidence (2026-10-14)
 

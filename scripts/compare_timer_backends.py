@@ -19,7 +19,7 @@ import time
 
 from timer_baseline import (
     DEFAULT_SCENARIOS, DIAGNOSTIC, METRICS, OPTIONAL, REQUIRED, machine_metadata,
-    parse_case, parse_result, rank
+    parse_case, parse_result, validate_trial, rank
 )
 
 def check_cpu_quota_capacity(cpu_max, required_cores):
@@ -134,7 +134,9 @@ def main():
         },
         "ordering": "alternating legacy-timerfd then timerfd-legacy",
         "metric_scope": "sampled interarrival and resource measurements; no SLA",
-        "caveat": "delete and close contracts differ; deadline lag is comparable only for instrumented ms timers",
+        "caveat": ("delete and close contracts differ; deadline lag is comparable only for "
+                   "instrumented ms timers; version-2 ent RSS is sampled before postprocessing, "
+                   "prototype RSS afterward"),
     })
     args.output_dir.mkdir(parents=True, exist_ok=True)
     rows = []
@@ -172,6 +174,11 @@ def main():
                             f"{result.stdout[-2000:]}\n{result.stderr[-2000:]}"
                         )
                     metric = parse_result(result.stdout)
+                    try:
+                        validate_trial(result.stdout, metric, (mode, count, period),
+                                       args.duration_ms)
+                    except ValueError as exc:
+                        raise ValueError(f"{key}, trial {trial}, backend {backend}: {exc}") from exc
                     # Reject mixed old/new binaries when comparing absolute deadlines.
                     # The Linux RT microsecond implementation has a separate
                     # scheduler and is not yet instrumented for that metric.
@@ -183,12 +190,6 @@ def main():
                                 raise ValueError(f"missing {field} for {key} {backend}") from exc
                             if not math.isfinite(value) or value < 0:
                                 raise ValueError(f"invalid {field} for {key} {backend}")
-                    if (metric["mode"], int(metric["timers"]), int(metric["period"])) != (
-                        mode, count, period
-                    ):
-                        raise ValueError(f"scenario mismatch {key} backend {backend}")
-                    if metric["intervals"] < 2:
-                        raise ValueError(f"too few intervals {key} backend {backend}")
                     row = {
                         "scenario": key, "trial": trial, "backend": backend,
                         "position": position,
