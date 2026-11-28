@@ -1,6 +1,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
 #include "ent_db.h"
 #include "ent_msg.h"
 
@@ -59,6 +64,13 @@ static ENT_DB_PARAM param_text(const char* value)
     return p;
 }
 
+static ENT_DB_PARAM param_null(void)
+{
+    ENT_DB_PARAM p = {0};
+    p.type = ENT_DB_PARAM_NULL_E;
+    return p;
+}
+
 static int same_text(const char* value, const char* expected)
 {
     return value != NULL && strcmp(value, expected) == 0;
@@ -86,7 +98,7 @@ static void capture_null(char** fields, char** rows, long long count,
         same_text(rows[1], "") && same_text(rows[2], "alpha");
 }
 
-int main(void)
+static int test_counts_and_transactions(void)
 {
     DB_HANDLE db = NULL;
     ENT_DB_PARAM params[2];
@@ -154,4 +166,129 @@ CLEANUP:
     if(status == EXIT_SUCCESS)
         puts("SQLite offline statement counts, transaction readback and NULL/empty/text: PASS");
     return status;
+}
+
+typedef struct
+{
+#ifdef _WIN32
+    WCHAR nativePath[MAX_PATH];
+    char path[4 * MAX_PATH];
+#else
+    char path[512];
+#endif
+} TEMP_DB_FILE;
+
+static int create_temp_db(TEMP_DB_FILE* file)
+{
+#ifdef _WIN32
+    WCHAR dir[MAX_PATH];
+    DWORD len = GetTempPathW(MAX_PATH, dir);
+    if(len == 0 || len >= MAX_PATH)
+        return 0;
+    if(GetTempFileNameW(dir, L"eds", 0, file->nativePath) == 0)
+        return 0;
+    if(WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, file->nativePath, -1,
+                           file->path, (int)sizeof(file->path), NULL, NULL) == 0)
+    {
+        DeleteFileW(file->nativePath);
+        return 0;
+    }
+#else
+    static const char pattern[] = "/tmp/ent_sqlite_stmt_XXXXXX";
+    int fd;
+    memcpy(file->path, pattern, sizeof(pattern));
+    fd = mkstemp(file->path);
+    if(fd < 0) return 0;
+    if(close(fd) != 0)
+    {
+        remove(file->path);
+        return 0;
+    }
+#endif
+    return 1;
+}
+
+static int remove_temp_db(const TEMP_DB_FILE* file)
+{
+#ifdef _WIN32
+    return DeleteFileW(file->nativePath) != 0;
+#else
+    return remove(file->path) == 0;
+#endif
+}
+
+static int test_single_statement_file(void)
+{
+    static const char* queries[] = {
+        "SELECT note AS null_value, val AS empty_value, ? AS text_value FROM items WHERE id=?",
+        "SELECT note AS null_value, val AS empty_value, ? AS text_value FROM items WHERE id=?;",
+        "SELECT note AS null_value, val AS empty_value, ? AS text_value FROM items WHERE id=?; \t\r\n",
+        "SELECT note AS null_value, val AS empty_value, ? AS text_value FROM items WHERE id=?; -- read item\n",
+        "SELECT note AS null_value, val AS empty_value, ? AS text_value FROM items WHERE id=?; /* read item */ \n"
+    };
+    TEMP_DB_FILE file = {0};
+    DB_HANDLE db = NULL;
+    ENT_DB_PARAM params[3];
+    size_t i;
+    int serviceOpen = 0;
+    int status = EXIT_FAILURE;
+
+    if(!create_temp_db(&file))
+    {
+        fprintf(stderr, "cannot create temporary SQLite contract file\n");
+        return EXIT_FAILURE;
+    }
+    if(ENT_DbInit() != ENT_SYS_NORMAL) goto CLEANUP;
+    serviceOpen = 1;
+    if(ENT_DbInitHandle(&db, SQLITE_TYPE, NULL, file.path, NULL, NULL, 0) != ENT_SYS_NORMAL ||
+       ENT_DbOpen(db) != ENT_SYS_NORMAL)
+        goto CLEANUP;
+
+    if(!write_expect(db, "CREATE TABLE items(id INTEGER PRIMARY KEY, val TEXT, note TEXT); \n",
+                     NULL, 0, 0))
+        goto CLEANUP;
+    params[0] = param_int(7);
+    params[1] = param_text("alpha");
+    params[2] = param_null();
+    if(!write_expect(db, "INSERT INTO items(id,val,note) VALUES (?,?,?); /* new item */",
+                     params, 3, 1))
+        goto CLEANUP;
+    params[0] = param_text("");
+    params[1] = param_int(7);
+    if(!write_expect(db, "UPDATE items SET val=? WHERE id=? -- update label\n", params, 2, 1))
+        goto CLEANUP;
+
+    params[0] = param_text("alpha");
+    params[1] = param_int(7);
+    for(i = 0; i < sizeof(queries) / sizeof(queries[0]); i++)
+    {
+        READ_CAPTURE got = {0, 0};
+        if(ENT_DbReadParams(db, queries[i], params, 2, capture_null, &got) != ENT_SYS_NORMAL ||
+           got.calls != 1 || !got.valid)
+        {
+            fprintf(stderr, "SQLite normal single-statement read variant %zu failed\n", i + 1);
+            goto CLEANUP;
+        }
+    }
+
+    status = EXIT_SUCCESS;
+CLEANUP:
+    if(db != NULL && (ENT_DbCloseHandle(&db) != ENT_SYS_NORMAL || db != NULL))
+        status = EXIT_FAILURE;
+    if(serviceOpen && ENT_DbClose() != ENT_SYS_NORMAL)
+        status = EXIT_FAILURE;
+    if(db == NULL && !remove_temp_db(&file))
+    {
+        fprintf(stderr, "cannot remove temporary SQLite contract file\n");
+        status = EXIT_FAILURE;
+    }
+    if(status == EXIT_SUCCESS)
+        puts("SQLite single-statement file, five normal read variants and bound results: PASS");
+    return status;
+}
+
+int main(void)
+{
+    if(test_counts_and_transactions() != EXIT_SUCCESS) return EXIT_FAILURE;
+    return test_single_statement_file();
 }

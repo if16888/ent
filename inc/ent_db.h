@@ -109,6 +109,9 @@ ENT_PUBLIC MSG_ID_T ENT_DbWrite(DB_HANDLE dbHandle,const char* sql,SqlResultCB s
 
 /* Arrays/text/blob storage must remain valid until the call returns. Input
  * budget/count violations return ENT_DBS_BAD_PARAMS before opening/executing.
+ * Both SQLite Params entry points require one preparable statement. Trailing
+ * SQL separators, ordinary whitespace and comments are allowed. Otherwise
+ * return ENT_DBS_PREPARE_FAILED before binding, stepping or calling back.
  * Text/blob fields are limited to ENT_DB_MAX_FIELD_BYTES. Materialized results
  * are limited to 1,048,576 cells / 64 MiB field payload including terminators;
  * excess results return ENT_DBS_ALLOC_FAILED without invoking the callback.
@@ -124,7 +127,8 @@ ENT_PUBLIC MSG_ID_T ENT_DbReadParams(DB_HANDLE dbHandle,
                                      SqlResultCB sqlCb,
                                      void* userData);
 
-/* SQLite single-statement write completion matches the raw direct-change
+/* The SQLite single-statement requirement above also applies to writes.
+ * SQLite write completion matches the raw direct-change
  * count contract: if the connection's total change count is unchanged
  * (e.g. ordinary DDL/transaction control), report zero; otherwise use the
  * direct change count. Rollback does not revise earlier callbacks.
