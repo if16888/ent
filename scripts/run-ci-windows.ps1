@@ -92,7 +92,7 @@ function Run-Test {
         Push-Location $BuildDir
         try {
             ctest -C Release --output-on-failure `
-                -R "test_ent_init|test_ent_msg|test_utl_dll|test_utl_thread|test_utl_lock_cv|test_ent_thread|test_ent_thread_failures|test_utl_tpool|test_utl_tpool_lifecycle|test_utl_tpool_integration|test_utl_timer|test_utl_socket|test_ent_db|test_ent_log|test_ent_shm|test_security|test_ent_optional_backends"
+                -R "test_ent_init|test_ent_msg|test_utl_dll|test_utl_thread|test_utl_lock_cv|test_ent_thread|test_ent_thread_failures|test_utl_tpool|test_utl_tpool_lifecycle|test_utl_tpool_integration|test_utl_timer|test_utl_socket|test_ent_db|test_ent_log|test_ent_shm|test_security|test_ent_optional_backends|test_perf_ent_log_partial_start|test_perf_ent_log_accounting|test_log_baseline_collector"
         }
         finally {
             Pop-Location
@@ -151,13 +151,25 @@ function Invoke-PerfBinary {
         if (-not $Process.Start()) {
             throw "Failed to start $Name"
         }
-        if (-not $Process.WaitForExit($TimeoutSeconds * 1000)) {
+        # Drain both redirected streams concurrently while the process runs.
+        # Waiting before reading can block a chatty benchmark on a full pipe.
+        $Watch = [System.Diagnostics.Stopwatch]::StartNew()
+        $StdOutTask = $Process.StandardOutput.ReadToEndAsync()
+        $StdErrTask = $Process.StandardError.ReadToEndAsync()
+        $BudgetMs = $TimeoutSeconds * 1000
+        $RemainingMs = [int][Math]::Max(0, $BudgetMs - $Watch.ElapsedMilliseconds)
+        if (-not $Process.WaitForExit($RemainingMs)) {
             Stop-Process -Id $Process.Id -Force -ErrorAction SilentlyContinue
             throw "$Name timed out after $TimeoutSeconds seconds"
         }
 
-        $StdOutText = $Process.StandardOutput.ReadToEnd()
-        $StdErrText = $Process.StandardError.ReadToEnd()
+        $RemainingMs = [int][Math]::Max(0, $BudgetMs - $Watch.ElapsedMilliseconds)
+        $ReadTasks = [System.Threading.Tasks.Task[]]@($StdOutTask, $StdErrTask)
+        if (-not [System.Threading.Tasks.Task]::WaitAll($ReadTasks, $RemainingMs)) {
+            throw "$Name output did not drain within $TimeoutSeconds seconds"
+        }
+        $StdOutText = $StdOutTask.GetAwaiter().GetResult()
+        $StdErrText = $StdErrTask.GetAwaiter().GetResult()
         if ($StdOutText) { Write-Output $StdOutText.TrimEnd() }
         if ($StdErrText) { [Console]::Error.WriteLine($StdErrText.TrimEnd()) }
 

@@ -1,0 +1,15 @@
+{
+  "source_revision": "33239b8d74d9921251d8bb960faa92f66d12e157",
+  "variant": "unchanged baseline",
+  "affinity": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "pairs": 5,
+  "records": 4097,
+  "body_bytes": 64,
+  "binary_sha256": "6fc953d0137534271dd7f2c391a87b0ee1c6f6422b7066427ef52b050517b40a",
+  "purpose": "compare existing active batching and closing drain mechanism; not candidate performance"
+}

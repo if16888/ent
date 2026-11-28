@@ -797,6 +797,12 @@ endif()
 # A failed partial worker launch must never free contexts while writers still run.
 add_test(NAME test_perf_ent_log_partial_start COMMAND perf_ent_log --test-partial-start)
 set_tests_properties(test_perf_ent_log_partial_start PROPERTIES TIMEOUT 20)
+add_test(NAME test_perf_ent_log_accounting COMMAND perf_ent_log --test-accounting)
+set_tests_properties(test_perf_ent_log_accounting PROPERTIES TIMEOUT 30)
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
+add_test(NAME test_log_baseline_collector
+  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/test_log_baseline.py")
+set_tests_properties(test_log_baseline_collector PROPERTIES TIMEOUT 20)
 
 if(TARGET ent_msg_codegen)
   get_property(_ent_test_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)

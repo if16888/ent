@@ -1,0 +1,14 @@
+Internal ctest changing into directory: /tmp/ent-log-batch.8mmAdc/asan-build
+Test project /tmp/ent-log-batch.8mmAdc/asan-build
+    Start 17: test_ent_log
+1/4 Test #17: test_ent_log ......................   Passed    0.36 sec
+    Start 18: test_ent_log_flush_deadline
+2/4 Test #18: test_ent_log_flush_deadline .......   Passed    0.05 sec
+    Start 24: test_perf_ent_log_partial_start
+3/4 Test #24: test_perf_ent_log_partial_start ...   Passed    0.03 sec
+    Start 25: test_perf_ent_log_accounting
+4/4 Test #25: test_perf_ent_log_accounting ......   Passed    0.13 sec
+
+100% tests passed, 0 tests failed out of 4
+
+Total Test time (real) =   0.57 sec
