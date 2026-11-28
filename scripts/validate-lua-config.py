@@ -94,7 +94,8 @@ def check_tests(build, enabled, linkage, db, env):
         required.update({INIT_FAILURE, "test_ent_script_return_compat"})
     if db == "ON":
         required.update({"test_ent_db", "test_ent_db_sqlite_contract",
-                         "test_ent_db_reinit_failure", "test_ent_db_limits_live"})
+                         "test_ent_db_sqlite_cells", "test_ent_db_reinit_failure",
+                         "test_ent_db_limits_live"})
     if linkage == "static":
         required.add("test_utl_malloc")
     if enabled:
@@ -196,6 +197,10 @@ def validate_profile(work, provider, profile, generator, jobs, with_db):
     if profile == "shared-external":
         run("ctest", "-C", "Release", "--output-on-failure",
             "-R", "^test_ent_script_return_compat$", cwd=build, env=env)
+    if db == "ON":
+        run("ctest", "-C", "Release", "--output-on-failure",
+            "-R", "^(test_ent_db_sqlite_cells|test_ent_db_sqlite_contract)$",
+            cwd=build, env=env)
 
     install = work / (profile + "-install")
     relocated = work / (profile + "-relocated")

@@ -226,15 +226,17 @@ static MSG_ID_T iENT_DbSqliteCollectRows(sqlite3* dbHandle,
 {
     MSG_ID_T sts = ENT_SYS_NORMAL;
     SQLITE_RESULT result;
+    size_t maxRows;
     int rc;
 
     memset(&result, 0, sizeof(result));
     result.columnCount = sqlite3_column_count(stmt);
-    if(result.columnCount < 0)
+    if(result.columnCount <= 0)
     {
         IENT_LOG_ERROR("sqlite column count failed.\n");
         return ENT_DBS_RESULT_FAILED;
     }
+    maxRows = ENT_DB_MAX_RESULT_CELLS / (size_t)result.columnCount;
 
     while((rc = sqlite3_step(stmt)) == SQLITE_ROW)
     {
@@ -247,12 +249,22 @@ static MSG_ID_T iENT_DbSqliteCollectRows(sqlite3* dbHandle,
             size_t cellCount;
             size_t allocationSize;
 
-            if(result.rowCapacity > ((size_t)-1) / 2)
+            if(result.rowCapacity >= maxRows)
             {
+                IENT_LOG_ERROR("sqlite result exceeds the materialization limit.\n");
                 sts = ENT_DBS_ALLOC_FAILED;
                 goto END_OF_ROUTINE;
             }
-            newCapacity = (result.rowCapacity == 0) ? 8 : result.rowCapacity * 2;
+            /* Reserve complete rows without exceeding the cell budget. */
+            if(result.rowCapacity == 0)
+            {
+                newCapacity = maxRows < 8 ? maxRows : 8;
+            }
+            else
+            {
+                newCapacity = result.rowCapacity > maxRows / 2 ?
+                              maxRows : result.rowCapacity * 2;
+            }
             if(!iENT_DbCheckedSizeMultiply(newCapacity, (size_t)result.columnCount, &cellCount) ||
                cellCount > ENT_DB_MAX_RESULT_CELLS ||
                !iENT_DbCheckedSizeMultiply(cellCount, sizeof(char*), &allocationSize))
