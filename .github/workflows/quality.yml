@@ -25,16 +25,22 @@ jobs:
         include:
           - mode: warnings
             compiler: gcc
+            packages: libsqlite3-dev
           - mode: warnings
             compiler: clang
+            packages: libsqlite3-dev clang
           - mode: analyze
             compiler: gcc
+            packages: libsqlite3-dev
           - mode: coverage
             compiler: gcc
+            packages: libsqlite3-dev gcovr
           - mode: abi
             compiler: gcc
+            packages: abigail-tools
           - mode: sdk
             compiler: gcc
+            packages: libsqlite3-dev
     env:
       CMAKE_BUILD_PARALLEL_LEVEL: "2"
       BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before || 'HEAD^' }}
@@ -45,9 +51,12 @@ jobs:
         with:
           fetch-depth: 0
       - name: Install quality tools
+        env:
+          QUALITY_PACKAGES: ${{ matrix.packages }}
         run: |
           sudo apt-get update
-          sudo apt-get install -y libsqlite3-dev abigail-tools gcovr clang
+          read -r -a packages <<< "$QUALITY_PACKAGES"
+          sudo apt-get install -y "${packages[@]}"
       - name: Run quality gate
         run: bash scripts/run-quality-linux.sh "${{ matrix.mode }}" "$BASE_REF"
       - name: Upload evidence
