@@ -569,6 +569,67 @@ MSG_ID_T iENT_LogFormatPrefix(ENT_LOG_LEV_E logLevel,
     return ENT_SYS_NORMAL;
 }
 
+/* Test-only synchronization observations; never linked into ent. */
+#ifdef ENT_LOG_FLUSH_TEST_HOOKS
+extern void iENT_LogTestBeforeWait(int pendingFlushes);
+extern void iENT_LogTestBeforeTimedFlush(void);
+#else
+#define iENT_LogTestBeforeWait(pendingFlushes) ((void)0)
+#define iENT_LogTestBeforeTimedFlush() ((void)0)
+#endif
+
+/* The wait decision was made under cs, before taking ioCs. An option
+ * update could have replaced that deadline in the meantime. Recheck in
+ * the normal ioCs -> cs order, then release cs before FlushMaybe. */
+static void iENT_LogFlushIfDue(ENT_LOG_CTX_INTERNAL* log)
+{
+    long long nowMs;
+    bool due;
+    MSG_ID_T flushSts = ENT_SYS_NORMAL;
+
+    iENT_LogTestBeforeTimedFlush();
+    iENT_LogIoLock(log);
+#ifdef _WIN32
+    EnterCriticalSection(&log->cs);
+#else
+    pthread_mutex_lock(&log->cs);
+#endif
+    nowMs = iENT_LogNowMs();
+    due = !log->bufferThreadStop && log->flushIntervalMs > 0 &&
+          log->pendingFlushes > 0 &&
+          (log->lastFlushMs == 0 ||
+           nowMs - log->lastFlushMs >= (long long)log->flushIntervalMs);
+#ifdef _WIN32
+    LeaveCriticalSection(&log->cs);
+#else
+    pthread_mutex_unlock(&log->cs);
+#endif
+    if(due)
+    {
+        FILE* fp = log->logFp == NULL ? stderr : log->logFp;
+        flushSts = iENT_LogFlushMaybe(log, fp, true);
+    }
+    iENT_LogIoUnlock(log);
+
+    if(flushSts < 0)
+    {
+#ifdef _WIN32
+        EnterCriticalSection(&log->cs);
+#else
+        pthread_mutex_lock(&log->cs);
+#endif
+        if(log->bufferIoStatus >= 0)
+        {
+            log->bufferIoStatus = flushSts;
+        }
+#ifdef _WIN32
+        LeaveCriticalSection(&log->cs);
+#else
+        pthread_mutex_unlock(&log->cs);
+#endif
+    }
+}
+
 #ifdef _WIN32
 static DWORD WINAPI iENT_LogBufferThreadMain(LPVOID data)
 #else
@@ -606,6 +667,7 @@ static void* iENT_LogBufferThreadMain(void* data)
                     waitMs = 1;
                 }
             }
+            iENT_LogTestBeforeWait(log->pendingFlushes);
             SleepConditionVariableCS(&log->bufferCv, &log->cs, waitMs);
         }
         if(log->bufferHead == NULL && log->bufferThreadStop)
@@ -616,22 +678,8 @@ static void* iENT_LogBufferThreadMain(void* data)
         }
         if(timedFlushDue)
         {
-            MSG_ID_T flushSts;
-            FILE* flushFp;
             LeaveCriticalSection(&log->cs);
-            iENT_LogIoLock(log);
-            flushFp = log->logFp == NULL ? stderr : log->logFp;
-            flushSts = iENT_LogFlushMaybe(log, flushFp, true);
-            iENT_LogIoUnlock(log);
-            if(flushSts < 0)
-            {
-                EnterCriticalSection(&log->cs);
-                if(log->bufferIoStatus >= 0)
-                {
-                    log->bufferIoStatus = flushSts;
-                }
-                LeaveCriticalSection(&log->cs);
-            }
+            iENT_LogFlushIfDue(log);
             continue;
         }
 #else
@@ -668,10 +716,12 @@ static void* iENT_LogBufferThreadMain(void* data)
                         ts.tv_sec++;
                         ts.tv_nsec -= 1000000000L;
                     }
+                    iENT_LogTestBeforeWait(log->pendingFlushes);
                     pthread_cond_timedwait(&log->bufferCv, &log->cs, &ts);
                     continue;
                 }
             }
+            iENT_LogTestBeforeWait(log->pendingFlushes);
             pthread_cond_wait(&log->bufferCv, &log->cs);
         }
         if(log->bufferHead == NULL && log->bufferThreadStop)
@@ -682,22 +732,8 @@ static void* iENT_LogBufferThreadMain(void* data)
         }
         if(timedFlushDue)
         {
-            MSG_ID_T flushSts;
-            FILE* flushFp;
             pthread_mutex_unlock(&log->cs);
-            iENT_LogIoLock(log);
-            flushFp = log->logFp == NULL ? stderr : log->logFp;
-            flushSts = iENT_LogFlushMaybe(log, flushFp, true);
-            iENT_LogIoUnlock(log);
-            if(flushSts < 0)
-            {
-                pthread_mutex_lock(&log->cs);
-                if(log->bufferIoStatus >= 0)
-                {
-                    log->bufferIoStatus = flushSts;
-                }
-                pthread_mutex_unlock(&log->cs);
-            }
+            iENT_LogFlushIfDue(log);
             continue;
         }
 #endif

@@ -511,7 +511,9 @@ if(APPLE OR UNIX)
   target_link_libraries(test_ent_log_flush_deadline PRIVATE pthread)
 endif()
 
+target_compile_definitions(test_ent_log_flush_deadline PRIVATE ENT_LOG_FLUSH_TEST_HOOKS=1)
 add_test(NAME test_ent_log_flush_deadline COMMAND test_ent_log_flush_deadline)
+set_tests_properties(test_ent_log_flush_deadline PROPERTIES TIMEOUT 30)
 
 add_executable(
   test_ent_shm

@@ -104,6 +104,13 @@ ENT_PUBLIC MSG_ID_T  ENT_LogCtxPrint(ENT_LOG_CTX ctx,ENT_LOG logHandle,const cha
 
 ENT_PUBLIC MSG_ID_T  ENT_LogCtxDebug(ENT_LOG_CTX ctx,ENT_LOG logHandle,const char* format,...);
 
+/*
+ * Runtime flush options: a successful FLUSH_INTERVAL setting (int ms)
+ * restarts the timed interval, including for an already pending batch.
+ * Zero disables timed flushing. Repeated BUFFER=true preserves the
+ * pending count and its time anchor. The setter does not synchronously
+ * flush; normal batch, forced flush and close behavior remains unchanged.
+ */
 ENT_PUBLIC MSG_ID_T  ENT_LogSetOption(ENT_LOG logHandle,ENT_LOG_OPTIONS_E option,const void* arg);
 
 /*
