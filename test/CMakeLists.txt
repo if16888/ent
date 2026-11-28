@@ -25,6 +25,11 @@ function(ent_test_link_db_deps target)
     target_include_directories(${target} PRIVATE ${ENT_PGSQL_INCLUDE_DIR})
   endif()
 
+  get_target_property(target_type ${target} TYPE)
+  if(target_type STREQUAL "OBJECT_LIBRARY")
+    return()
+  endif()
+
   if(ENT_SQLITE_FOUND AND ENT_SQLITE_LIBRARY)
     target_link_libraries(${target} PRIVATE ${ENT_SQLITE_LIBRARY})
   endif()
@@ -419,14 +424,24 @@ endif()
 add_test(NAME test_utl_socket COMMAND test_utl_socket)
 
 if(ENT_SQLITE_FOUND)
+  # Share the DB wrapper and other backends between the two SQLite budgets.
+  add_library(test_ent_db_common OBJECT
+    test_runtime_stub.c
+    ../comm/ent_db.c
+    ../comm/ent_db_mysql.c
+    ../comm/ent_db_pgsql.c)
+  target_compile_definitions(test_ent_db_common PRIVATE LINKING_LIBENT)
+  target_include_directories(test_ent_db_common PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../inc
+    ${CMAKE_CURRENT_SOURCE_DIR}/../comm)
+  ent_test_link_db_deps(test_ent_db_common)
+  add_dependencies(test_ent_db_common ent_msg_codegen)
+
   add_executable(
     test_ent_db
     test_ent_db.c
-    test_runtime_stub.c
-    ../comm/ent_db.c
     ../comm/ent_db_sqlite.c
-    ../comm/ent_db_mysql.c
-    ../comm/ent_db_pgsql.c
+    $<TARGET_OBJECTS:test_ent_db_common>
   )
 
   target_include_directories(
@@ -464,6 +479,23 @@ if(ENT_SQLITE_FOUND)
 
   ent_test_link_db_deps(test_ent_db_sqlite_partial_row)
   add_test(NAME test_ent_db_sqlite_partial_row COMMAND test_ent_db_sqlite_partial_row)
+
+  add_executable(
+    test_ent_db_sqlite_cells
+    test_ent_db_sqlite_cells.c
+    ../comm/ent_db_sqlite.c
+    $<TARGET_OBJECTS:test_ent_db_common>
+  )
+  # Exercise ordinary small results with a target-local cell budget.
+  target_compile_definitions(test_ent_db_sqlite_cells PRIVATE ENT_DB_MAX_RESULT_CELLS=45)
+  target_include_directories(test_ent_db_sqlite_cells PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../inc
+    ${CMAKE_CURRENT_SOURCE_DIR}/../comm)
+  ent_test_link_db_deps(test_ent_db_sqlite_cells)
+  if(APPLE OR UNIX)
+    target_link_libraries(test_ent_db_sqlite_cells PRIVATE pthread)
+  endif()
+  add_test(NAME test_ent_db_sqlite_cells COMMAND test_ent_db_sqlite_cells)
 endif()
 
 add_executable(
