@@ -5,6 +5,7 @@ The tests exercise collector semantics, not real timer accuracy or latency.
 """
 import csv
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -12,12 +13,272 @@ import sys
 import tempfile
 import unittest
 
-from timer_baseline import OPTIONAL, REQUIRED
+from timer_baseline import (
+    DIAGNOSTIC, MEASUREMENT_FIELDS, OPTIONAL, REQUIRED, SWITCH_FIELDS, T08_SCENARIOS, deletion_summary,
+    parse_result, validate_trial,
+)
 from compare_timer_backends import check_cpu_quota_capacity
 from review_timerfd_fourcpu import audit_pair
 
 
 SCRIPT = Path(__file__).with_name("compare_timer_backends.py")
+BASELINE = Path(__file__).with_name("timer_baseline.py")
+
+
+def measurement(mode, count, period, duration, hits=3):
+    details = [
+        {"timer": i, "hits": hits, "sampled_hits": hits,
+         "intervals": hits - 1, "delete_ns": (i + 1) * 1000}
+        for i in range(count)
+    ]
+    metric = {
+        "mode": mode, "timers": count, "period": period, "duration_ms": duration,
+        "hits": count * hits, "intervals": count * (hits - 1),
+        "abs_interarrival_error_p50_us": 1, "p95_us": 2, "p99_us": 3, "max_us": 4,
+        "cpu_process_ms": (duration + 100) / 10, "wall_ms": duration + 100,
+        "cpu_pct_single_core": 10, "threads_before": 1,
+        "threads_active": 1 + count * (2 if mode == "us" else 1), "threads_after": 1,
+        "ru_maxrss_kib": 1000, "delete_p50_us": math.ceil(count * 0.5),
+        "delete_p95_us": math.ceil(count * 0.95), "delete_p99_us": math.ceil(count * 0.99),
+        "delete_max_us": count, "timer_close_us": 1,
+        "voluntary_ctxt_switches": 200, "involuntary_ctxt_switches": 20,
+        "measurement_version": 2, "sampled_hits": count * hits, "truncated_hits": 0,
+        "min_timer_intervals": hits - 1, "delete_samples": count,
+        "steady_wall_ms": duration, "steady_cpu_process_ms": duration / 20,
+        "steady_cpu_pct_single_core": 5, "steady_voluntary_ctxt_switches": 100,
+        "steady_involuntary_ctxt_switches": 10,
+        "fds_before": 3, "fds_active": 3, "fds_after": 3,
+    }
+    if mode == "ms":
+        metric.update(dict(zip(OPTIONAL, (1, 2, 3))))
+    return metric, details
+
+
+def measurement_output(metric, details):
+    original = {field: value for field, value in metric.items()
+                if field not in MEASUREMENT_FIELDS}
+    extended = {field: value for field, value in metric.items()
+                if field in MEASUREMENT_FIELDS}
+    records = [("timer_scale", original), *(("timer_sample", detail) for detail in details)]
+    if extended:
+        records.append(("timer_measure", extended))
+    return "\n".join(
+        prefix + " " + " ".join(f"{key}={value}" for key, value in record.items())
+        for prefix, record in records)
+
+
+class BaselineMeasurementTests(unittest.TestCase):
+    def setUp(self):
+        self.case = ("us", 2, 1000000)
+        self.metric, self.details = measurement(*self.case, 4000)
+
+    def validate(self, **kwargs):
+        output = measurement_output(self.metric, self.details)
+        return validate_trial(output, parse_result(output), self.case, 4000, **kwargs)
+
+    def test_valid_measurement_and_tail_sample_floor(self):
+        self.assertEqual(self.validate(require_current=True), self.details)
+        with self.assertRaisesRegex(ValueError, "require 100"):
+            self.validate(min_intervals=100)
+
+    def test_versioned_output_keeps_legacy_primary_line(self):
+        output = measurement_output(self.metric, self.details)
+        primary = next(line for line in output.splitlines() if line.startswith("timer_scale "))
+        keys = {field.partition("=")[0] for field in primary.split()[1:]}
+        self.assertEqual(keys, set(REQUIRED + SWITCH_FIELDS))
+        extended = next(line for line in output.splitlines() if line.startswith("timer_measure "))
+        with self.assertRaisesRegex(ValueError, "duplicate timer_measure"):
+            parse_result(output + "\n" + extended)
+
+    def test_missing_fields_and_wrong_measurement_window(self):
+        for field in DIAGNOSTIC:
+            with self.subTest(field=field):
+                saved = self.metric.pop(field)
+                with self.assertRaises(ValueError):
+                    self.validate(require_current=True)
+                self.metric[field] = saved
+        for field, value in (
+            ("duration_ms", 4001), ("steady_wall_ms", 3999),
+            ("steady_wall_ms", 4101), ("steady_cpu_process_ms", 411),
+            ("steady_voluntary_ctxt_switches", 201),
+            ("cpu_pct_single_core", 100), ("voluntary_ctxt_switches", -1),
+        ):
+            with self.subTest(field=field, value=value):
+                saved = self.metric[field]
+                self.metric[field] = value
+                with self.assertRaises(ValueError):
+                    self.validate()
+                self.metric[field] = saved
+
+    def test_incomplete_or_duplicate_timer_details(self):
+        saved = self.details.pop()
+        with self.assertRaisesRegex(ValueError, "missing or duplicate"):
+            self.validate()
+        self.details.append(dict(self.details[0]))
+        with self.assertRaisesRegex(ValueError, "missing or duplicate"):
+            self.validate()
+        self.details[-1] = saved
+        self.metric["hits"] += 1
+        with self.assertRaisesRegex(ValueError, "disagree with trial"):
+            self.validate()
+
+    def test_insufficient_single_timer_with_enough_aggregate_samples(self):
+        self.details[0].update(hits=2, sampled_hits=2, intervals=1)
+        self.metric.update(hits=5, sampled_hits=5, intervals=3, min_timer_intervals=1)
+        with self.assertRaisesRegex(ValueError, "at least one timer"):
+            self.validate()
+
+    def test_truncation_is_rejected_even_with_valid_counts(self):
+        self.details[0].update(hits=8193, sampled_hits=8192, intervals=8191)
+        self.metric.update(hits=8196, sampled_hits=8195, intervals=8193,
+                           truncated_hits=1)
+        with self.assertRaisesRegex(ValueError, "sample buffer truncated"):
+            self.validate()
+
+    def test_delete_quantiles_checked_against_raw_observations(self):
+        self.metric["delete_p50_us"] = 2
+        with self.assertRaisesRegex(ValueError, "deletion samples disagree"):
+            self.validate()
+
+    def test_delete_and_close_fit_outside_steady_window(self):
+        self.metric["timer_close_us"] = 101000
+        with self.assertRaisesRegex(ValueError, "exceed non-steady"):
+            self.validate()
+
+    def test_pooled_delete_p99_uses_individual_operations(self):
+        values = list(range(1, 128)) + [10000]
+        stats = deletion_summary([{"delete_ns": value * 1000} for value in values])
+        self.assertEqual(stats["samples"], 128)
+        self.assertEqual(stats["p99"], 127)
+        self.assertEqual(stats["max"], 10000)
+        self.assertTrue(stats["p99_eligible"])
+        short = deletion_summary([{"delete_ns": 1}, {"delete_ns": 2000}])
+        self.assertFalse(short["p99_eligible"])
+        self.assertEqual(short["p99"], short["max"])
+
+
+class BaselineCollectorTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+
+    def fake_binary(self, *, old=False, wrong_duration=False, hits=3):
+        path = self.root / "fake_timer"
+        module_dir = str(Path(__file__).resolve().parent)
+        code = (
+            "#!/usr/bin/env python3\n"
+            "import sys\n"
+            f"sys.path.insert(0, {module_dir!r})\n"
+            "from test_compare_timer_backends import measurement, measurement_output, REQUIRED, OPTIONAL\n"
+            "mode, timers, period, duration = sys.argv[1:]\n"
+            f"metric, details = measurement(mode, int(timers), int(period), int(duration), {hits})\n"
+            + ("metric['duration_ms'] += int(mode == 'us')\n" if wrong_duration else "")
+            + ("metric = {k: v for k, v in metric.items() if k in REQUIRED or k in OPTIONAL}\n"
+               "details = []\n" if old else "")
+            + "print(measurement_output(metric, details))\n"
+        )
+        path.write_text(code, encoding="utf-8")
+        path.chmod(0o755)
+        return path
+
+    def collect(self, binary, *extra):
+        return subprocess.run(
+            [sys.executable, str(BASELINE), "--binary", str(binary),
+             "--output-dir", str(self.root / "out"), "--trials", "1", *extra],
+            text=True, capture_output=True, timeout=30, check=False)
+
+    def csv_rows(self, name):
+        with (self.root / "out" / name).open(newline="") as source:
+            return list(csv.DictReader(source))
+
+    def test_t08_resource_profile_has_all_nine_cases(self):
+        result = self.collect(self.fake_binary(), "--profile", "t08")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads((self.root / "out" / "summary.json").read_text())
+        self.assertEqual(report["metadata"]["scenarios"], list(T08_SCENARIOS))
+        self.assertEqual(report["valid_samples"], 9)
+        self.assertEqual(report["invalid_samples"], 0)
+        self.assertEqual(len(self.csv_rows("timer_samples.csv")), 3 * (1 + 16 + 64))
+        row = self.csv_rows("samples.csv")[0]
+        self.assertEqual(float(row["steady_voluntary_ctxt_switches_per_timer_s"]), 25)
+        self.assertAlmostEqual(float(row["voluntary_ctxt_switches_per_timer_s"]), 200 / 4.1)
+        short = report["summaries"]["us:1:1000000"]
+        self.assertEqual(short["sample_quality"]["p99_eligible_trials"], 0)
+        self.assertFalse(short["delete_operations_us"]["p99_eligible"])
+        many = report["summaries"]["us:64:1000000"]
+        self.assertEqual(many["sample_quality"]["p99_eligible_trials"], 1)
+        self.assertEqual(many["delete_operations_us"]["samples"], 64)
+
+    def test_long_window_and_strict_sample_minimum(self):
+        result = self.collect(self.fake_binary(hits=101), "--duration-ms", "105000",
+                              "--scenario", "us:1:1000000", "--min-intervals", "100")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads((self.root / "out" / "summary.json").read_text())
+        self.assertEqual(report["summaries"]["us:1:1000000"]["sample_quality"]
+                         ["p99_eligible_trials"], 1)
+
+    def test_old_binary_remains_usable_but_cannot_supply_strict_evidence(self):
+        binary = self.fake_binary(old=True)
+        result = self.collect(binary, "--scenario", "ms:1:20")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads((self.root / "out" / "summary.json").read_text())
+        self.assertIsNone(report["summaries"]["ms:1:20"]["sample_quality"]["min_timer_intervals"])
+        self.assertEqual(self.csv_rows("timer_samples.csv"), [])
+        self.root = self.root / "strict"
+        self.root.mkdir()
+        result = self.collect(self.fake_binary(old=True), "--profile", "t08")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("measurement_version=2 required", result.stderr)
+        self.assertFalse((self.root / "out" / "summary.json").exists())
+
+    def test_invalid_attempt_preserves_preceding_evidence(self):
+        result = self.collect(self.fake_binary(wrong_duration=True),
+                              "--scenario", "ms:1:20", "--scenario", "us:1:1000")
+        self.assertNotEqual(result.returncode, 0)
+        out = self.root / "out"
+        rows = self.csv_rows("samples.csv")
+        self.assertEqual([row["status"] for row in rows], ["ok", "invalid"])
+        self.assertIn("mismatched scenario or duration", rows[1]["invalid_reason"])
+        self.assertEqual(len(self.csv_rows("timer_samples.csv")), 1)
+        self.assertTrue((out / "metadata.json").exists())
+        self.assertIn("timer_scale", (out / "error.txt").read_text())
+        self.assertFalse((out / "summary.json").exists())
+
+    def test_existing_evidence_is_preserved(self):
+        binary = self.fake_binary()
+        result = self.collect(binary, "--scenario", "ms:1:20")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        summary = self.root / "out" / "summary.json"
+        saved = summary.read_bytes()
+        result = self.collect(binary, "--scenario", "us:1:1000")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("already contains benchmark evidence", result.stderr)
+        self.assertEqual(summary.read_bytes(), saved)
+
+    def test_concurrent_collectors_cannot_mix_evidence(self):
+        binary = self.fake_binary()
+        command = [sys.executable, str(BASELINE), "--binary", str(binary),
+                   "--output-dir", str(self.root / "out"), "--trials", "1"]
+        processes = [subprocess.Popen(command + ["--scenario", scenario],
+                                      text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                     for scenario in ("ms:1:20", "us:1:1000")]
+        for process in processes:
+            process.communicate(timeout=30)
+        self.assertEqual(sum(process.returncode == 0 for process in processes), 1)
+        out = self.root / "out"
+        metadata = json.loads((out / "metadata.json").read_text())
+        summary = json.loads((out / "summary.json").read_text())
+        self.assertEqual(metadata, summary["metadata"])
+        self.assertEqual(metadata["scenarios"], [self.csv_rows("samples.csv")[0]["scenario"]])
+
+    def test_t08_cannot_silently_select_partial_matrix(self):
+        binary = self.fake_binary()
+        for extra in (("--scenario", "us:1:1000"), ("--duration-ms", "1500")):
+            with self.subTest(extra=extra):
+                result = self.collect(binary, "--profile", "t08", *extra)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("all nine cases and 4000 ms", result.stderr)
 
 
 class PairedTimerCollectorTests(unittest.TestCase):
@@ -85,6 +346,22 @@ class PairedTimerCollectorTests(unittest.TestCase):
         self.assertIn("missing deadline_lag_", result.stderr)
         self.assertTrue((self.root / "out" / "error.txt").exists())
         self.assertFalse((self.root / "out" / "summary.json").exists())
+
+    def test_version_two_ent_and_old_timerfd_remain_compatible(self):
+        metric, details = measurement("ms", 1, 20, 250)
+        legacy = self.root / "current"
+        legacy.write_text("#!/usr/bin/env python3\nprint(" +
+                          repr(measurement_output(metric, details)) + ")\n")
+        legacy.chmod(0o755)
+        timerfd = self.fake_binary("timerfd", 70, 80)
+        result = self.collect(legacy, timerfd, "--scenario", "ms:1:20")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with (self.root / "out" / "paired_samples.csv").open(newline="") as source:
+            rows = list(csv.DictReader(source))
+        self.assertEqual({row["measurement_version"] for row in rows
+                          if row["backend"] == "legacy"}, {"2.0"})
+        self.assertEqual({row["measurement_version"] for row in rows
+                          if row["backend"] == "timerfd"}, {""})
 
     def test_cgroup_quota_capacity_is_fail_closed(self):
         # V2 cgroup: max permits the full requested CPU count. A finite

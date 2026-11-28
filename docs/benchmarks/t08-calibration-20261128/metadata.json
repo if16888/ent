@@ -1,0 +1,203 @@
+{
+  "paired_final": {
+    "base_sha": "3405777718fe22469404391b6765ee9a1f75a593",
+    "source_after_sha256": "a2af6d61045c47338d6f17e05fc2e0a0aec1abd07876fd8fda528f88069c9018",
+    "source_before_sha256": "c7c4139ec9ea04f31c3ab909a98532b84c4dd71a4db7025fd4eeb6980bfd553a",
+    "binary_sha256": {
+      "before": "78d337ce346352263b1c7982c85057f53b64c0cb197c4dc8bf0d1c9294506633",
+      "after": "918ba343bd72f473066948f33214c2623bc2ac098463abedbae26078f5c93cb8"
+    },
+    "date_utc": "2026-11-28T01:04:31.061073+00:00",
+    "os": "Debian GNU/Linux 13 (trixie)",
+    "kernel": "6.18.57",
+    "arch": "x86_64",
+    "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "affinity": [
+      0,
+      1
+    ],
+    "cpu_cgroup_max": "400000 100000",
+    "memory_max": "17179869184",
+    "compiler": "cc (Debian 14.2.0-19) 14.2.0",
+    "flags": "-O3 -DNDEBUG -std=gnu99 -Wall -Wextra -DENT_TIMER_TEST_HOOKS=1 -pthread -lrt",
+    "duration_ms": 4000,
+    "trials_per_case": 3,
+    "scenarios": [
+      "us:1:1000",
+      "us:1:20000",
+      "us:1:1000000",
+      "us:16:1000",
+      "us:16:20000",
+      "us:16:1000000",
+      "us:64:1000",
+      "us:64:20000",
+      "us:64:1000000"
+    ],
+    "order": "AB / BA / AB, scenario order as listed",
+    "conditions": "Fresh process per trial, no warm-up, no injected load, inherited selected affinity; cache and other host activity uncontrolled."
+  },
+  "paired_before_review": {
+    "base_sha": "3405777718fe22469404391b6765ee9a1f75a593",
+    "source_after_sha256": "f9a1fed73c6300eaf7b96a09967ad9906df8d262c80b4ea569fd7655e643762d",
+    "source_before_sha256": "c7c4139ec9ea04f31c3ab909a98532b84c4dd71a4db7025fd4eeb6980bfd553a",
+    "binary_sha256": {
+      "before": "78d337ce346352263b1c7982c85057f53b64c0cb197c4dc8bf0d1c9294506633",
+      "after": "9388b2149fabf200772b43f3679951d894d3939e31bae58bda2ddb14889664f0"
+    },
+    "date_utc": "2026-11-28T01:01:00.006158+00:00",
+    "os": "Debian GNU/Linux 13 (trixie)",
+    "kernel": "6.18.57",
+    "arch": "x86_64",
+    "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "affinity": [
+      0,
+      1
+    ],
+    "cpu_cgroup_max": "400000 100000",
+    "memory_max": "17179869184",
+    "compiler": "cc (Debian 14.2.0-19) 14.2.0",
+    "flags": "-O3 -DNDEBUG -std=gnu99 -Wall -Wextra -DENT_TIMER_TEST_HOOKS=1 -pthread -lrt",
+    "duration_ms": 4000,
+    "trials_per_case": 3,
+    "scenarios": [
+      "us:1:1000",
+      "us:1:20000",
+      "us:1:1000000",
+      "us:16:1000",
+      "us:16:20000",
+      "us:16:1000000",
+      "us:64:1000",
+      "us:64:20000",
+      "us:64:1000000"
+    ],
+    "order": "AB / BA / AB, scenario order as listed",
+    "conditions": "Fresh process per trial, no warm-up, no injected load, inherited selected affinity; cache and other host activity uncontrolled.",
+    "completed_rows": 7,
+    "disposition": "Interrupted for output-format compatibility revision; excluded from the final paired comparison."
+  },
+  "standalone": {
+    "tail-1": {
+      "git_sha": "3405777718fe22469404391b6765ee9a1f75a593",
+      "binary_sha256": "918ba343bd72f473066948f33214c2623bc2ac098463abedbae26078f5c93cb8",
+      "cpu_affinity_allowed": [
+        0,
+        1
+      ],
+      "cpu_cgroup_max": "400000 100000",
+      "timestamp_utc": "2026-11-28T01:08:16.275931+00:00",
+      "duration_ms": 105000,
+      "trials_per_case": 1,
+      "scenarios": [
+        "us:1:1000000"
+      ],
+      "profile": null,
+      "min_intervals_per_trial": 100,
+      "p99_min_samples": 100,
+      "require_current_measurement": true,
+      "percentile_scope": "per_trial (not pooled callbacks)",
+      "delete_operation_scope": "all individual Delete operations within a scenario"
+    },
+    "tail-16": {
+      "git_sha": "3405777718fe22469404391b6765ee9a1f75a593",
+      "binary_sha256": "918ba343bd72f473066948f33214c2623bc2ac098463abedbae26078f5c93cb8",
+      "cpu_affinity_allowed": [
+        0,
+        1
+      ],
+      "cpu_cgroup_max": "400000 100000",
+      "timestamp_utc": "2026-11-28T01:10:01.351935+00:00",
+      "duration_ms": 10000,
+      "trials_per_case": 1,
+      "scenarios": [
+        "us:16:1000000"
+      ],
+      "profile": null,
+      "min_intervals_per_trial": 100,
+      "p99_min_samples": 100,
+      "require_current_measurement": true,
+      "percentile_scope": "per_trial (not pooled callbacks)",
+      "delete_operation_scope": "all individual Delete operations within a scenario"
+    },
+    "profile-smoke": {
+      "git_sha": "3405777718fe22469404391b6765ee9a1f75a593",
+      "binary_sha256": "918ba343bd72f473066948f33214c2623bc2ac098463abedbae26078f5c93cb8",
+      "cpu_affinity_allowed": [
+        0,
+        1
+      ],
+      "cpu_cgroup_max": "400000 100000",
+      "timestamp_utc": "2026-11-28T01:10:11.434623+00:00",
+      "duration_ms": 4000,
+      "trials_per_case": 1,
+      "scenarios": [
+        "us:1:1000",
+        "us:1:20000",
+        "us:1:1000000",
+        "us:16:1000",
+        "us:16:20000",
+        "us:16:1000000",
+        "us:64:1000",
+        "us:64:20000",
+        "us:64:1000000"
+      ],
+      "profile": "t08",
+      "min_intervals_per_trial": 2,
+      "p99_min_samples": 100,
+      "require_current_measurement": true,
+      "percentile_scope": "per_trial (not pooled callbacks)",
+      "delete_operation_scope": "all individual Delete operations within a scenario"
+    },
+    "short-rejected": {
+      "git_sha": "3405777718fe22469404391b6765ee9a1f75a593",
+      "binary_sha256": "918ba343bd72f473066948f33214c2623bc2ac098463abedbae26078f5c93cb8",
+      "cpu_affinity_allowed": [
+        0,
+        1
+      ],
+      "cpu_cgroup_max": "400000 100000",
+      "timestamp_utc": "2026-11-28T01:11:03.250712+00:00",
+      "duration_ms": 1500,
+      "trials_per_case": 1,
+      "scenarios": [
+        "us:2:1000000"
+      ],
+      "profile": null,
+      "min_intervals_per_trial": 2,
+      "p99_min_samples": 100,
+      "require_current_measurement": false,
+      "percentile_scope": "per_trial (not pooled callbacks)",
+      "delete_operation_scope": "all individual Delete operations within a scenario"
+    },
+    "truncated-rejected": {
+      "git_sha": "3405777718fe22469404391b6765ee9a1f75a593",
+      "binary_sha256": "918ba343bd72f473066948f33214c2623bc2ac098463abedbae26078f5c93cb8",
+      "cpu_affinity_allowed": [
+        0,
+        1
+      ],
+      "cpu_cgroup_max": "400000 100000",
+      "timestamp_utc": "2026-11-28T01:11:04.817920+00:00",
+      "duration_ms": 11000,
+      "trials_per_case": 1,
+      "scenarios": [
+        "us:1:1000"
+      ],
+      "profile": null,
+      "min_intervals_per_trial": 2,
+      "p99_min_samples": 100,
+      "require_current_measurement": false,
+      "percentile_scope": "per_trial (not pooled callbacks)",
+      "delete_operation_scope": "all individual Delete operations within a scenario"
+    }
+  },
+  "local_build": {
+    "cmake": "3.31.10",
+    "c_compiler": "GCC 14.2.0",
+    "build_type": "Release",
+    "sqlite": false,
+    "mysql": false,
+    "pgsql": false,
+    "lua": false,
+    "build_and_observation_storage": "tmpfs"
+  }
+}

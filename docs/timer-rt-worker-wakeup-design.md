@@ -1,6 +1,9 @@
 # Linux microsecond RT worker: deadline wait + prompt stop notification (design only, NO-GO)
 
-**Status:** design proposal for the T08 follow-up in [Issue #23](https://github.com/if16888/ent/issues/23). No production code changes in this document. The shipping `UTL_TimerCreateUs` worker is unchanged and the timerfd migration remains **NO-GO**.
+**Status:** T08 follow-up in [Issue #23](https://github.com/if16888/ent/issues/23).
+PR #59 completed the worker CV initialization/cleanup step. The shipping
+`UTL_TimerCreateUs` worker still uses the polling wait and timerfd migration
+remains **NO-GO**. The benchmark measurement correction precedes the wait change.
 
 ## Problem
 
@@ -33,7 +36,12 @@ container, 2 vCPU, 4 s per cell:
 | 64 | 1000 ms | 256 | 19.14% | 243,862 |
 
 At 64 timers and a 1000 ms period, 256 expirations cost ~244k context switches
-and 19.1% of one core. Wakeups stay near 2000/s per timer regardless of period.
+and 19.1% of one core. Dividing the historical switch deltas by the nominal
+`64 × 4` timer-seconds gives about 953 switches/timer/s at 1000 ms, 1024 at
+20 ms and 2012 at 1 ms. These are process-wide voluntary context switches.
+The version-2 collector uses the actual wall windows and captures context
+switches before benchmark postprocessing. Use fresh, same-host version-2
+measurements for the wait change.
 For comparison, the legacy millisecond timer (`perf_timer_scale ms`) uses 0.33%
 CPU for the same 64×1000 ms workload.
 
@@ -93,6 +101,11 @@ pthread_cond_t workerCv;   /* condattr clock = CLOCK_MONOTONIC */
   nanosecond resolution (the existing `UTL_CVWaitFor` wrapper is millisecond
   granularity and cannot serve microsecond timers).
 
+`cbLock` is an opaque `UTL_LOCK`. Implement the native wait through a
+Linux-only internal helper in `utl_thread.c`, where the underlying
+`pthread_mutex_t` is available. Keep the helper out of the public header and
+dynamic export list. The sketch below uses that underlying mutex.
+
 Wait loop (replaces the 1 ms slice loop):
 
 ```
@@ -102,7 +115,7 @@ while(!stopWorker) {
     now = clock_gettime(CLOCK_MONOTONIC);
     if(now >= deadline) break;
     ts = deadline;                      /* absolute monotonic */
-    rc = pthread_cond_timedwait(&workerCv, &cbLock, &ts);
+    rc = pthread_cond_timedwait(&workerCv, native_mutex(cbLock), &ts);
     if(rc == ETIMEDOUT) break;
     if(rc != 0) { fail = 1; break; }
     /* rc == 0: spurious wake, the absolute deadline above is re-checked */
@@ -123,9 +136,9 @@ unlock(cbLock);
 ### Fallback: keep the 1 ms polling path
 
 If `pthread_condattr_setclock`/initialization fails, the context keeps using the
-current 1 ms polling loop. This keeps the change fail-safe and reversible on
-platforms or libcs where the monotonic condattr is unavailable. The fallback is
-selected once per timer at creation and is not user-visible.
+current 1 ms polling loop when the failure is limited to `workerCv`. The
+required callback CV must still initialize successfully. The fallback is
+selected once per timer at creation.
 
 ### Initialization and cleanup
 
@@ -135,6 +148,8 @@ selected once per timer at creation and is not user-visible.
 - It must be destroyed in **both** RT cleanup paths: `iUTL_TimerDeleteRt`
   (external delete) and the callback-worker self-delete cleanup block. The RT
   worker is always joined before either path destroys the context.
+- Include worker CV destruction in every subsequent partial-create rollback,
+  including the list insertion failure branch, before releasing `cbLock`.
 - If monotonic-condattr init fails, the context records "no worker CV" and keeps
   the 1 ms polling loop; cleanup skips the destroy.
 
@@ -167,30 +182,45 @@ option is preferred because it adds no FD and keeps the deadline absolute.
 
 ## Acceptance gates (pre-registered; review before implementation)
 
-All measurements use the in-tree `perf_timer_scale` (wakeup counters + CPU) and
-`scripts/timer_baseline.py` (20 trials per scenario), same host and affinity for
-before/after, with raw CSV archived.
+Use the version-2 `perf_timer_scale` and `scripts/timer_baseline.py`
+(`--profile t08 --trials 20`), same host, build and affinity for before/after,
+with raw trial and per-timer CSVs archived. The four-second resource profile
+and longer timing-tail collections are separate datasets. See
+[timer performance](timer-performance.md) for the commands and sample rules.
 
-1. **Wakeups:** for periods ≥ 20 ms, volatile context switches per timer per
-   second ≤ `4 / period + 4` (two worker wakeups per expiration plus margin; the
+1. **Wakeups:** for periods ≥ 20 ms, voluntary context switches per timer per
+   second ≤ `4 / period_seconds + 4`, normalized by the actual full window
+   (two worker wakeups per expiration plus margin; the
    counter includes both the RT and callback workers); at 1 ms, no worse than the
    ~2,000/s/timer baseline. The 64×1000 ms, 4 s cell must drop from ~244k to
    **≤ 2,000** (theoretical ≈ 640: 64 timers × 4 expirations × 2 workers plus
    stops).
 2. **CPU:** 64×1000 ms ≤ **3%** of one core (baseline 19.1%); 64×20 ms ≤ **5%**
    (baseline 23.4%); 64×1 ms no worse than baseline (callback-dominated).
-3. **Timing tails:** median across 20 trials of per-trial p99 inter-arrival error
+3. **Timing tails:** use at least 100 observed intervals per trial, with no
+   truncated samples and at least two intervals from every timer. Extend the
+   1×1000 ms and 16×1000 ms timing-tail runs independently of the resource
+   profile. Median across 20 trials of per-trial p99 inter-arrival error
    ≤ **1.10×** baseline in every scenario; worst run ≤ **1.25×** baseline.
    Deadline-lag (`ms` mode) remains the same definition.
-4. **Stop/delete latency:** p99 of `delete_p99_us` no worse than baseline
-   (bounded by the old 1 ms slice); target < 100 µs.
+4. **Stop/delete latency:** retain the original across-trial gate as maximum
+   `delete_p99_us` over 20 trials (nearest-rank P99 at this sample count).
+   For every scenario this maximum must be no worse than the same-host
+   baseline. Also require the pooled individual Delete P99 from `delete_operations_us`
+   to be no worse than baseline
+   when at least 100 operations have been collected. Use more trials for
+   small timer counts to attain that sample floor. Target < 100 µs. The 1 ms
+   polling slice bounds the next stop check in the sleep loop. Delete also
+   includes scheduler delay and joining workers, including pending user work.
 5. **Lifecycle:** existing `test_utl_timer`, `test_utl_timer_thread_safety`,
    `test_utl_timer_rt_self_delete` pass 50 consecutive runs on x64; timerfd
    fixtures unchanged.
 6. **Sanitizers/platforms:** Linux ASan+UBSan, TSan and ARM64 self-hosted CI
    green; Windows unaffected (RT path is Linux-only).
 7. **Resources:** threads stay at 2 per timer; FDs stay at zero added per timer
-   (condvar option). No ABI/public API change (`Linux abi` job green).
+   (condvar option). Record before/active/after thread and FD snapshots and
+   confirm both return to baseline after Close. No ABI/public API change
+   (`Linux abi` job green).
 
 Until 1–7 are reviewed with archived evidence, the current worker remains the
 default and the timerfd migration stays **NO-GO**.
