@@ -1,0 +1,16 @@
+Internal ctest changing into directory: /tmp/ent-log-batch.8mmAdc/cal-build
+Test project /tmp/ent-log-batch.8mmAdc/cal-build
+    Start 17: test_ent_log
+1/5 Test #17: test_ent_log ......................   Passed    0.26 sec
+    Start 18: test_ent_log_flush_deadline
+2/5 Test #18: test_ent_log_flush_deadline .......   Passed    0.02 sec
+    Start 24: test_perf_ent_log_partial_start
+3/5 Test #24: test_perf_ent_log_partial_start ...   Passed    0.00 sec
+    Start 25: test_perf_ent_log_accounting
+4/5 Test #25: test_perf_ent_log_accounting ......   Passed    0.02 sec
+    Start 26: test_log_baseline_collector
+5/5 Test #26: test_log_baseline_collector .......   Passed    0.12 sec
+
+100% tests passed, 0 tests failed out of 5
+
+Total Test time (real) =   0.43 sec

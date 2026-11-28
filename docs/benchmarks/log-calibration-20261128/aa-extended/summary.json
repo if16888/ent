@@ -1,0 +1,1234 @@
+{
+  "planned": 160,
+  "completed": 160,
+  "invalid": 0,
+  "complete": true,
+  "groups": [
+    {
+      "scenario": "sync:1:64",
+      "variant": "base",
+      "written_per_sec": {
+        "min": 634905.5584330886,
+        "median": 883730.6366260485,
+        "max": 948521.8055962445,
+        "count": 10
+      },
+      "cpu_ns_per_written": {
+        "min": 1019.20695,
+        "median": 1126.156265,
+        "max": 1546.56064,
+        "count": 10
+      },
+      "accepted_latency_p99_ns": {
+        "min": 1916,
+        "median": 2120.5,
+        "max": 17275,
+        "count": 10
+      },
+      "close_ns": {
+        "min": 24926,
+        "median": 29216.5,
+        "max": 289068,
+        "count": 10
+      },
+      "drain_ns": {
+        "min": 27423,
+        "median": 32459.5,
+        "max": 293502,
+        "count": 10
+      },
+      "queued_after_submit_bytes": {
+        "min": 0,
+        "median": 0.0,
+        "max": 0,
+        "count": 10
+      },
+      "submit_attempts_per_sec": {
+        "min": 636090.8886862699,
+        "median": 883973.7745567565,
+        "max": 948795.6434036586,
+        "count": 10
+      }
+    },
+    {
+      "scenario": "sync:1:64",
+      "variant": "candidate",
+      "written_per_sec": {
+        "min": 624814.234917781,
+        "median": 929470.2283125711,
+        "max": 959104.7976695058,
+        "count": 10
+      },
+      "cpu_ns_per_written": {
+        "min": 1018.48724,
+        "median": 1060.899365,
+        "max": 1563.63473,
+        "count": 10
+      },
+      "accepted_latency_p99_ns": {
+        "min": 1872,
+        "median": 1998.5,
+        "max": 14503,
+        "count": 10
+      },
+      "close_ns": {
+        "min": 24070,
+        "median": 26491.5,
+        "max": 59574,
+        "count": 10
+      },
+      "drain_ns": {
+        "min": 26348,
+        "median": 28958.5,
+        "max": 61311,
+        "count": 10
+      },
+      "queued_after_submit_bytes": {
+        "min": 0,
+        "median": 0.0,
+        "max": 0,
+        "count": 10
+      },
+      "submit_attempts_per_sec": {
+        "min": 625053.6803913891,
+        "median": 929720.3000026804,
+        "max": 959352.9080212341,
+        "count": 10
+      }
+    },
+    {
+      "scenario": "sync:1:2048",
+      "variant": "base",
+      "written_per_sec": {
+        "min": 118135.2838772915,
+        "median": 435472.55110343336,
+        "max": 496916.4199402104,
+        "count": 10
+      },
+      "cpu_ns_per_written": {
+        "min": 1985.93035,
+        "median": 2275.734925,
+        "max": 8453.33135,
+        "count": 10
+      },
+      "accepted_latency_p99_ns": {
+        "min": 3761,
+        "median": 4048.5,
+        "max": 23866,
+        "count": 10
+      },
+      "close_ns": {
+        "min": 27561,
+        "median": 34573.0,
+        "max": 59613,
+        "count": 10
+      },
+      "drain_ns": {
+        "min": 30288,
+        "median": 38220.0,
+        "max": 62394,
+        "count": 10
+      },
+      "queued_after_submit_bytes": {
+        "min": 0,
+        "median": 0.0,
+        "max": 0,
+        "count": 10
+      },
+      "submit_attempts_per_sec": {
+        "min": 118140.37690040906,
+        "median": 435552.14751096716,
+        "max": 497070.53468664567,
+        "count": 10
+      }
+    },
+    {
+      "scenario": "sync:1:2048",
+      "variant": "candidate",
+      "written_per_sec": {
+        "min": 371701.6791311125,
+        "median": 422927.76835904946,
+        "max": 484625.31518455467,
+        "count": 10
+      },
+      "cpu_ns_per_written": {
+        "min": 2026.67315,
+        "median": 2348.70818,
+        "max": 2661.30302,
+        "count": 10
+      },
+      "accepted_latency_p99_ns": {
+        "min": 3878,
+        "median": 4127.0,
+        "max": 14056,
+        "count": 10
+      },
+      "close_ns": {
+        "min": 34315,
+        "median": 37542.5,
+        "max": 54098,
+        "count": 10
+      },
+      "drain_ns": {
+        "min": 38486,
+        "median": 41587.5,
+        "max": 57854,
+        "count": 10
+      },
+      "queued_after_submit_bytes": {
+        "min": 0,
+        "median": 0.0,
+        "max": 0,
+        "count": 10
+      },
+      "submit_attempts_per_sec": {
+        "min": 371762.33944448904,
+        "median": 423003.5521312116,
+        "max": 484761.2301774104,
+        "count": 10
+      }
+    },
+    {
+      "scenario": "sync:4:64",
+      "variant": "base",
+      "written_per_sec": {
+        "min": 396869.2713532962,
+        "median": 405933.26015331,
+        "max": 618777.2013297498,
+        "count": 10
+      },
+      "cpu_ns_per_written": {
+        "min": 2073.08633,
+        "median": 4642.7385300000005,
+        "max": 4835.83452,
+        "count": 10
+      },
+      "accepted_latency_p99_ns": {
+        "min": 40245,
+        "median": 76594.0,
+        "max": 90134,
+        "count": 10
+      },
+      "close_ns": {
+        "min": 26204,
+        "median": 30625.0,
+        "max": 53058,
+        "count": 10
+      },
+      "drain_ns": {
+        "min": 27506,
+        "median": 32543.0,
+        "max": 54968,
+        "count": 10
+      },
+      "queued_after_submit_bytes": {
+        "min": 0,
+        "median": 0.0,
+        "max": 0,
+        "count": 10
+      },
+      "submit_attempts_per_sec": {
+        "min": 396912.59946853004,
+        "median": 405993.5685585919,
+        "max": 618885.4580904754,
+        "count": 10
+      }
+    },
+    {
+      "scenario": "sync:4:64",
+      "variant": "candidate",
+      "written_per_sec": {
+        "min": 381175.39251659927,
+        "median": 444545.1572196167,
+        "max": 533591.3809709916,
+        "count": 10
+      },
+      "cpu_ns_per_written": {
+        "min": 2476.65639,
+        "median": 3766.2662,
+        "max": 4756.0515,
+        "count": 10
+      },
+      "accepted_latency_p99_ns": {
+        "min": 55843,
+        "median": 73347.0,
+        "max": 90457,
+        "count": 10
+      },
+      "close_ns": {
+        "min": 27459,
+        "median": 30171.0,
+        "max": 211393,
+        "count": 10
+      },
+      "drain_ns": {
+        "min": 28786,
+        "median": 31948.5,
+        "max": 213235,
+        "count": 10
+      },
+      "queued_after_submit_bytes": {
+        "min": 0,
+        "median": 0.0,
+        "max": 0,
+        "count": 10
+      },
+      "submit_attempts_per_sec": {
+        "min": 381223.4199118406,
+        "median": 444778.23618067487,
+        "max": 533674.1846309669,
+        "count": 10
+      }
+    },
+    {
+      "scenario": "sync:4:2048",
+      "variant": "base",
+      "written_per_sec": {
+        "min": 105724.75909286796,
+        "median": 202730.90456775,
+        "max": 287578.6043991503,
+        "count": 10
+      },
+      "cpu_ns_per_written": {
+        "min": 4018.35931,
+        "median": 8224.13176,
+        "max": 11038.44975,
+        "count": 10
+      },
+      "accepted_latency_p99_ns": {
+        "min": 76747,
+        "median": 158167.0,
+        "max": 337032,
+        "count": 10
+      },
+      "close_ns": {
+        "min": 27731,
+        "median": 30618.5,
+        "max": 35848,
+        "count": 10
+      },
+      "drain_ns": {
+        "min": 29683,
+        "median": 32687.5,
+        "max": 38058,
+        "count": 10
+      },
+      "queued_after_submit_bytes": {
+        "min": 0,
+        "median": 0.0,
+        "max": 0,
+        "count": 10
+      },
+      "submit_attempts_per_sec": {
+        "min": 105729.01328250334,
+        "median": 202744.4173790625,
+        "max": 287604.12006131775,
+        "count": 10
+      }
+    },
+    {
+      "scenario": "sync:4:2048",
+      "variant": "candidate",
+      "written_per_sec": {
+        "min": 165115.46930126715,
+        "median": 210391.8858804481,
+        "max": 330811.7538210081,
+        "count": 10
+      },
+      "cpu_ns_per_written": {
+        "min": 3663.90994,
+        "median": 7798.68389,
+        "max": 8454.7344,
+        "count": 10
+      },
+      "accepted_latency_p99_ns": {
+        "min": 72119,
+        "median": 142364.5,
+        "max": 196024,
+        "count": 10
+      },
+      "close_ns": {
+        "min": 23474,
+        "median": 29535.5,
+        "max": 74059,
+        "count": 10
+      },
+      "drain_ns": {
+        "min": 27152,
+        "median": 32346.5,
+        "max": 76855,
+        "count": 10
+      },
+      "queued_after_submit_bytes": {
+        "min": 0,
+        "median": 0.0,
+        "max": 0,
+        "count": 10
+      },
+      "submit_attempts_per_sec": {
+        "min": 165136.4250300331,
+        "median": 210406.03217654023,
+        "max": 330851.6569623354,
+        "count": 10
+      }
+    },
+    {
+      "scenario": "buffered:1:64",
+      "variant": "base",
+      "written_per_sec": {
+        "min": 549948.8696037463,
+        "median": 616965.6711852618,
+        "max": 699468.0776094246,
+        "count": 10
+      },
+      "cpu_ns_per_written": {
+        "min": 2112.46722,
+        "median": 2281.6992099999998,
+        "max": 2525.39092,
+        "count": 10
+      },
+      "accepted_latency_p99_ns": {
+        "min": 7207,
+        "median": 8246.0,
+        "max": 9550,
+        "count": 10
+      },
+      "close_ns": {
+        "min": 112967,
+        "median": 168168.0,
+        "max": 421291,
+        "count": 10
+      },
+      "drain_ns": {
+        "min": 115931,
+        "median": 171878.0,
+        "max": 424656,
+        "count": 10
+      },
+      "queued_after_submit_bytes": {
+        "min": 0,
+        "median": 0.0,
+        "max": 0,
+        "count": 10
+      },
+      "submit_attempts_per_sec": {
+        "min": 550411.4377786482,
+        "median": 617743.8571849762,
+        "max": 700358.9318514972,
+        "count": 10
+      }
+    },
+    {
+      "scenario": "buffered:1:64",
+      "variant": "candidate",
+      "written_per_sec": {
+        "min": 565557.6755547863,
+        "median": 600181.676372936,
+        "max": 719546.602173225,
+        "count": 10
+      },
+      "cpu_ns_per_written": {
+        "min": 2083.63884,
+        "median": 2317.20215,
+        "max": 2491.6678,
+        "count": 10
+      },
+      "accepted_latency_p99_ns": {
+        "min": 7183,
+        "median": 8189.0,
+        "max": 9421,
+        "count": 10
+      },
+      "close_ns": {
+        "min": 145755,
+        "median": 167695.0,
+        "max": 285005,
+        "count": 10
+      },
+      "drain_ns": {
+        "min": 149933,
+        "median": 171778.5,
+        "max": 289804,
+        "count": 10
+      },
+      "queued_after_submit_bytes": {
+        "min": 0,
+        "median": 0.0,
+        "max": 135128,
+        "count": 10
+      },
+      "submit_attempts_per_sec": {
+        "min": 566046.6067605958,
+        "median": 600889.4965739006,
+        "max": 721050.189989154,
+        "count": 10
+      }
+    },
+    {
+      "scenario": "buffered:1:2048",
+      "variant": "base",
+      "written_per_sec": {
+        "min": 289889.19704368216,
+        "median": 356653.55315791874,
+        "max": 458291.62402167625,
+        "count": 10
+      },
+      "cpu_ns_per_written": {
+        "min": 3597.99163,
+        "median": 4129.448254999999,
+        "max": 5152.5821,
+        "count": 10
+      },
+      "accepted_latency_p99_ns": {
+        "min": 10156,
+        "median": 13712.0,
+        "max": 19589,
+        "count": 10
+      },
+      "close_ns": {
+        "min": 401162,
+        "median": 35438662.5,
+        "max": 73675994,
+        "count": 10
+      },
+      "drain_ns": {
+        "min": 406046,
+        "median": 35442976.5,
+        "max": 73680454,
+        "count": 10
+      },
+      "queued_after_submit_bytes": {
+        "min": 0,
+        "median": 44944224.5,
+        "max": 61193794,
+        "count": 10
+      },
+      "submit_attempts_per_sec": {
+        "min": 368624.2736415353,
+        "median": 414769.26205631276,
+        "max": 459146.0373155606,
+        "count": 10
+      }
+    },
+    {
+      "scenario": "buffered:1:2048",
+      "variant": "candidate",
+      "written_per_sec": {
+        "min": 181153.324086688,
+        "median": 386986.5317173213,
+        "max": 452599.1895677444,
+        "count": 10
+      },
+      "cpu_ns_per_written": {
+        "min": 3558.54882,
+        "median": 3999.21844,
+        "max": 7035.25309,
+        "count": 10
+      },
+      "accepted_latency_p99_ns": {
+        "min": 9873,
+        "median": 16841.5,
+        "max": 20472,
+        "count": 10
+      },
+      "close_ns": {
+        "min": 86613,
+        "median": 5971875.0,
+        "max": 274874497,
+        "count": 10
+      },
+      "drain_ns": {
+        "min": 90511,
+        "median": 5976113.0,
+        "max": 274878378,
+        "count": 10
+      },
+      "queued_after_submit_bytes": {
+        "min": 0,
+        "median": 8700717.5,
+        "max": 87653422,
+        "count": 10
+      },
+      "submit_attempts_per_sec": {
+        "min": 360828.2043588639,
+        "median": 404876.74070960353,
+        "max": 456056.71039654606,
+        "count": 10
+      }
+    },
+    {
+      "scenario": "buffered:4:64",
+      "variant": "base",
+      "written_per_sec": {
+        "min": 730910.1347816561,
+        "median": 795448.8018350987,
+        "max": 917951.8819170198,
+        "count": 10
+      },
+      "cpu_ns_per_written": {
+        "min": 3007.72531,
+        "median": 3131.263535,
+        "max": 3404.0032,
+        "count": 10
+      },
+      "accepted_latency_p99_ns": {
+        "min": 40545,
+        "median": 53528.0,
+        "max": 73191,
+        "count": 10
+      },
+      "close_ns": {
+        "min": 230914,
+        "median": 258167.0,
+        "max": 502500,
+        "count": 10
+      },
+      "drain_ns": {
+        "min": 233057,
+        "median": 259927.0,
+        "max": 504439,
+        "count": 10
+      },
+      "queued_after_submit_bytes": {
+        "min": 0,
+        "median": 0.0,
+        "max": 0,
+        "count": 10
+      },
+      "submit_attempts_per_sec": {
+        "min": 733614.9700766524,
+        "median": 797201.6119504399,
+        "max": 920026.2152269767,
+        "count": 10
+      }
+    },
+    {
+      "scenario": "buffered:4:64",
+      "variant": "candidate",
+      "written_per_sec": {
+        "min": 667674.6907566187,
+        "median": 761573.1577899905,
+        "max": 893681.4203400355,
+        "count": 10
+      },
+      "cpu_ns_per_written": {
+        "min": 2949.94197,
+        "median": 3269.592795,
+        "max": 3819.27421,
+        "count": 10
+      },
+      "accepted_latency_p99_ns": {
+        "min": 37396,
+        "median": 67662.0,
+        "max": 98265,
+        "count": 10
+      },
+      "close_ns": {
+        "min": 156873,
+        "median": 235762.0,
+        "max": 6897499,
+        "count": 10
+      },
+      "drain_ns": {
+        "min": 159105,
+        "median": 238008.0,
+        "max": 6900034,
+        "count": 10
+      },
+      "queued_after_submit_bytes": {
+        "min": 0,
+        "median": 0.0,
+        "max": 7569296,
+        "count": 10
+      },
+      "submit_attempts_per_sec": {
+        "min": 668384.7183940116,
+        "median": 763225.7432792604,
+        "max": 914016.2351402554,
+        "count": 10
+      }
+    },
+    {
+      "scenario": "buffered:4:2048",
+      "variant": "base",
+      "written_per_sec": {
+        "min": 313744.2095290253,
+        "median": 359879.87531373114,
+        "max": 428057.5748053941,
+        "count": 10
+      },
+      "cpu_ns_per_written": {
+        "min": 5219.10502,
+        "median": 5822.435195,
+        "max": 6152.13276,
+        "count": 10
+      },
+      "accepted_latency_p99_ns": {
+        "min": 25855,
+        "median": 33656.5,
+        "max": 46654,
+        "count": 10
+      },
+      "close_ns": {
+        "min": 67215214,
+        "median": 124321342.0,
+        "max": 160776728,
+        "count": 10
+      },
+      "drain_ns": {
+        "min": 67217279,
+        "median": 124324102.0,
+        "max": 160779847,
+        "count": 10
+      },
+      "queued_after_submit_bytes": {
+        "min": 98725501,
+        "median": 118996401.5,
+        "max": 149931451,
+        "count": 10
+      },
+      "submit_attempts_per_sec": {
+        "min": 532250.1035998215,
+        "median": 638887.1001214911,
+        "max": 697184.797071188,
+        "count": 10
+      }
+    },
+    {
+      "scenario": "buffered:4:2048",
+      "variant": "candidate",
+      "written_per_sec": {
+        "min": 158366.12402910183,
+        "median": 360714.2719366653,
+        "max": 443112.5426718486,
+        "count": 10
+      },
+      "cpu_ns_per_written": {
+        "min": 5131.37132,
+        "median": 5815.25268,
+        "max": 9653.06057,
+        "count": 10
+      },
+      "accepted_latency_p99_ns": {
+        "min": 26580,
+        "median": 33604.0,
+        "max": 51907,
+        "count": 10
+      },
+      "close_ns": {
+        "min": 70297419,
+        "median": 107487972.5,
+        "max": 439398243,
+        "count": 10
+      },
+      "drain_ns": {
+        "min": 70299082,
+        "median": 107490683.0,
+        "max": 439400495,
+        "count": 10
+      },
+      "queued_after_submit_bytes": {
+        "min": 106068241,
+        "median": 124887769.5,
+        "max": 155550150,
+        "count": 10
+      },
+      "submit_attempts_per_sec": {
+        "min": 484818.4437347349,
+        "median": 636006.4232108064,
+        "max": 674566.8291030336,
+        "count": 10
+      }
+    }
+  ],
+  "paired_ratios": [
+    {
+      "scenario": "sync:1:64",
+      "pairs": 10,
+      "written_per_sec": {
+        "min": 0.6651139907966113,
+        "median": 1.059416014137685,
+        "max": 1.1873455382230569,
+        "count": 10,
+        "p90": 1.1361359382888798,
+        "below_one": 3,
+        "above_one": 7
+      },
+      "cpu_ns_per_written": {
+        "min": 0.8408680121151433,
+        "median": 0.9532182635057317,
+        "max": 1.5215323327440236,
+        "count": 10,
+        "p90": 1.2664902686090067,
+        "below_one": 7,
+        "above_one": 3
+      },
+      "accepted_latency_p99_ns": {
+        "min": 0.8395369030390738,
+        "median": 0.9345280659437614,
+        "max": 7.077979401667484,
+        "count": 10,
+        "p90": 1.7699553792761527,
+        "below_one": 7,
+        "above_one": 3
+      },
+      "close_ns": {
+        "min": 0.12296414684434112,
+        "median": 0.9140346499465843,
+        "max": 1.8794245693734621,
+        "count": 10,
+        "p90": 1.419755497402648,
+        "below_one": 7,
+        "above_one": 3
+      },
+      "drain_ns": {
+        "min": 0.13475206301830991,
+        "median": 0.9123651721243642,
+        "max": 1.7194660235016967,
+        "count": 10,
+        "p90": 1.4567901234567902,
+        "below_one": 7,
+        "above_one": 3
+      },
+      "queued_after_submit_bytes": null,
+      "submit_attempts_per_sec": {
+        "min": 0.6651460048203265,
+        "median": 1.0593898816016711,
+        "max": 1.1873778215125128,
+        "count": 10,
+        "p90": 1.1359739513897176,
+        "below_one": 3,
+        "above_one": 7
+      }
+    },
+    {
+      "scenario": "sync:1:2048",
+      "pairs": 10,
+      "written_per_sec": {
+        "min": 0.7711979684507925,
+        "median": 0.983095493987286,
+        "max": 3.583107689715977,
+        "count": 10,
+        "p90": 1.2302032540608632,
+        "below_one": 6,
+        "above_one": 4
+      },
+      "cpu_ns_per_written": {
+        "min": 0.2767574537344972,
+        "median": 1.015192426344751,
+        "max": 1.289043248671838,
+        "count": 10,
+        "p90": 1.209810045609555,
+        "below_one": 4,
+        "above_one": 6
+      },
+      "accepted_latency_p99_ns": {
+        "min": 0.2683130747958068,
+        "median": 0.9955262805277193,
+        "max": 3.6995479925551713,
+        "count": 10,
+        "p90": 1.098157894736842,
+        "below_one": 6,
+        "above_one": 4
+      },
+      "close_ns": {
+        "min": 0.6080720648180766,
+        "median": 1.0889199371973977,
+        "max": 1.7096896529928576,
+        "count": 10,
+        "p90": 1.4022350422698742,
+        "below_one": 4,
+        "above_one": 6
+      },
+      "drain_ns": {
+        "min": 0.6518094688591852,
+        "median": 1.0973455725919525,
+        "max": 1.6859191047907682,
+        "count": 10,
+        "p90": 1.4092049656629688,
+        "below_one": 4,
+        "above_one": 6
+      },
+      "queued_after_submit_bytes": null,
+      "submit_attempts_per_sec": {
+        "min": 0.7710790358850742,
+        "median": 0.9831429867160415,
+        "max": 3.583590943554505,
+        "count": 10,
+        "p90": 1.230278485607076,
+        "below_one": 6,
+        "above_one": 4
+      }
+    },
+    {
+      "scenario": "sync:4:64",
+      "pairs": 10,
+      "written_per_sec": {
+        "min": 0.7051783365664486,
+        "median": 1.0458977953243227,
+        "max": 1.3151075236790244,
+        "count": 10,
+        "p90": 1.2468790954204927,
+        "below_one": 3,
+        "above_one": 7
+      },
+      "cpu_ns_per_written": {
+        "min": 0.5323969415384223,
+        "median": 0.870190134946552,
+        "max": 1.925847029245521,
+        "count": 10,
+        "p90": 1.0279231857348234,
+        "below_one": 7,
+        "above_one": 3
+      },
+      "accepted_latency_p99_ns": {
+        "min": 0.730078834865144,
+        "median": 1.006233341090726,
+        "max": 1.7636725059013543,
+        "count": 10,
+        "p90": 1.0833753081837703,
+        "below_one": 4,
+        "above_one": 6
+      },
+      "close_ns": {
+        "min": 0.6150250669079121,
+        "median": 0.9222311069300722,
+        "max": 7.959073795180723,
+        "count": 10,
+        "p90": 1.4644920388896716,
+        "below_one": 7,
+        "above_one": 3
+      },
+      "drain_ns": {
+        "min": 0.6429559016154853,
+        "median": 0.9152310024939623,
+        "max": 7.543068378789487,
+        "count": 10,
+        "p90": 1.5018033505241515,
+        "below_one": 7,
+        "above_one": 3
+      },
+      "queued_after_submit_bytes": null,
+      "submit_attempts_per_sec": {
+        "min": 0.7057116127009267,
+        "median": 1.0459284628093166,
+        "max": 1.3151163170102784,
+        "count": 10,
+        "p90": 1.2469132406934926,
+        "below_one": 3,
+        "above_one": 7
+      }
+    },
+    {
+      "scenario": "sync:4:2048",
+      "pairs": 10,
+      "written_per_sec": {
+        "min": 0.7430530342666819,
+        "median": 1.0378792873881362,
+        "max": 1.9245885345867386,
+        "count": 10,
+        "p90": 1.6546226994533137,
+        "below_one": 4,
+        "above_one": 6
+      },
+      "cpu_ns_per_written": {
+        "min": 0.4490529381690945,
+        "median": 0.8944084191277352,
+        "max": 1.9663093418094562,
+        "count": 10,
+        "p90": 1.081761853588011,
+        "below_one": 6,
+        "above_one": 4
+      },
+      "accepted_latency_p99_ns": {
+        "min": 0.4132162601626016,
+        "median": 0.9148731101384517,
+        "max": 1.8427560686411195,
+        "count": 10,
+        "p90": 1.1770132189312847,
+        "below_one": 6,
+        "above_one": 4
+      },
+      "close_ns": {
+        "min": 0.78241450569962,
+        "median": 0.9782696080739559,
+        "max": 2.635926822323462,
+        "count": 10,
+        "p90": 1.4525194665711985,
+        "below_one": 6,
+        "above_one": 4
+      },
+      "drain_ns": {
+        "min": 0.8392680514342236,
+        "median": 0.9782562404251527,
+        "max": 2.5891924670686923,
+        "count": 10,
+        "p90": 1.4749846274246743,
+        "below_one": 6,
+        "above_one": 4
+      },
+      "queued_after_submit_bytes": null,
+      "submit_attempts_per_sec": {
+        "min": 0.7430351879735703,
+        "median": 1.0378798242688587,
+        "max": 1.9246384107747205,
+        "count": 10,
+        "p90": 1.654653271125359,
+        "below_one": 4,
+        "above_one": 6
+      }
+    },
+    {
+      "scenario": "buffered:1:64",
+      "pairs": 10,
+      "written_per_sec": {
+        "min": 0.8387486402126326,
+        "median": 0.9579160702442194,
+        "max": 1.2874987736227599,
+        "count": 10,
+        "p90": 1.1143864919670132,
+        "below_one": 6,
+        "above_one": 4
+      },
+      "cpu_ns_per_written": {
+        "min": 0.8345523313795737,
+        "median": 1.010278577456295,
+        "max": 1.1512037754316662,
+        "count": 10,
+        "p90": 1.0855188388046635,
+        "below_one": 4,
+        "above_one": 6
+      },
+      "accepted_latency_p99_ns": {
+        "min": 0.8676168619398478,
+        "median": 0.9595254997824816,
+        "max": 1.307201332038296,
+        "count": 10,
+        "p90": 1.143065871179837,
+        "below_one": 6,
+        "above_one": 4
+      },
+      "close_ns": {
+        "min": 0.3815913465989067,
+        "median": 1.0922650364138669,
+        "max": 2.522904919135677,
+        "count": 10,
+        "p90": 1.3950816234836003,
+        "below_one": 4,
+        "above_one": 6
+      },
+      "drain_ns": {
+        "min": 0.38807411175162954,
+        "median": 1.0869367168876503,
+        "max": 2.4997972932175174,
+        "count": 10,
+        "p90": 1.385147452768806,
+        "below_one": 4,
+        "above_one": 6
+      },
+      "queued_after_submit_bytes": null,
+      "submit_attempts_per_sec": {
+        "min": 0.8385115970133247,
+        "median": 0.9579520387008034,
+        "max": 1.2893532519410436,
+        "count": 10,
+        "p90": 1.114039599686518,
+        "below_one": 6,
+        "above_one": 4
+      }
+    },
+    {
+      "scenario": "buffered:1:2048",
+      "pairs": 10,
+      "written_per_sec": {
+        "min": 0.6249053981110955,
+        "median": 1.0498346938293017,
+        "max": 1.2737784288734697,
+        "count": 10,
+        "p90": 1.1450079918380798,
+        "below_one": 3,
+        "above_one": 7
+      },
+      "cpu_ns_per_written": {
+        "min": 0.883329260623541,
+        "median": 1.0002534707084958,
+        "max": 1.3653839867976099,
+        "count": 10,
+        "p90": 1.172331543194835,
+        "below_one": 5,
+        "above_one": 5
+      },
+      "accepted_latency_p99_ns": {
+        "min": 0.6275041607594156,
+        "median": 1.046420584155654,
+        "max": 1.728731784166995,
+        "count": 10,
+        "p90": 1.5979726827592131,
+        "below_one": 3,
+        "above_one": 7
+      },
+      "close_ns": {
+        "min": 0.0016975411749231776,
+        "median": 0.27688908227509224,
+        "max": 27.331853465682194,
+        "count": 10,
+        "p90": 3.730855629854142,
+        "below_one": 6,
+        "above_one": 4
+      },
+      "drain_ns": {
+        "min": 0.0017737971682310343,
+        "median": 0.276968251277494,
+        "max": 27.0131659959709,
+        "count": 10,
+        "p90": 3.730682468378927,
+        "below_one": 6,
+        "above_one": 4
+      },
+      "queued_after_submit_bytes": {
+        "min": 0.0,
+        "median": 0.31950005613142235,
+        "max": 1.6092234923137565,
+        "count": 9,
+        "p90": 1.6092234923137565,
+        "below_one": 7,
+        "above_one": 2
+      },
+      "submit_attempts_per_sec": {
+        "min": 0.831116040666889,
+        "median": 0.9780718253039675,
+        "max": 1.0933402578127343,
+        "count": 10,
+        "p90": 1.089313965732917,
+        "below_one": 6,
+        "above_one": 4
+      }
+    },
+    {
+      "scenario": "buffered:4:64",
+      "pairs": 10,
+      "written_per_sec": {
+        "min": 0.8477582583130641,
+        "median": 0.9732707838605152,
+        "max": 1.031187640225907,
+        "count": 10,
+        "p90": 0.995744611013938,
+        "below_one": 9,
+        "above_one": 1
+      },
+      "cpu_ns_per_written": {
+        "min": 0.9702599412947828,
+        "median": 1.013785499046375,
+        "max": 1.1219948941293592,
+        "count": 10,
+        "p90": 1.0973614437684658,
+        "below_one": 2,
+        "above_one": 8
+      },
+      "accepted_latency_p99_ns": {
+        "min": 0.8973030011483194,
+        "median": 1.305517218930879,
+        "max": 1.613921469861601,
+        "count": 10,
+        "p90": 1.4529364797728885,
+        "below_one": 3,
+        "above_one": 7
+      },
+      "close_ns": {
+        "min": 0.32478545770747713,
+        "median": 0.8719417536908827,
+        "max": 28.300450509592817,
+        "count": 10,
+        "p90": 1.6359986834925557,
+        "below_one": 7,
+        "above_one": 3
+      },
+      "drain_ns": {
+        "min": 0.3280995774639174,
+        "median": 0.8729382550981913,
+        "max": 28.092656452932818,
+        "count": 10,
+        "p90": 1.6278978962228123,
+        "below_one": 7,
+        "above_one": 3
+      },
+      "queued_after_submit_bytes": null,
+      "submit_attempts_per_sec": {
+        "min": 0.8480786355179183,
+        "median": 0.9878019923870166,
+        "max": 1.0324112761957456,
+        "count": 10,
+        "p90": 0.9955964195754551,
+        "below_one": 9,
+        "above_one": 1
+      }
+    },
+    {
+      "scenario": "buffered:4:2048",
+      "pairs": 10,
+      "written_per_sec": {
+        "min": 0.4089624156408402,
+        "median": 1.029753522640981,
+        "max": 1.274259204453129,
+        "count": 10,
+        "p90": 1.1559389549110686,
+        "below_one": 4,
+        "above_one": 6
+      },
+      "cpu_ns_per_written": {
+        "min": 0.9192555326917343,
+        "median": 0.9830227295297445,
+        "max": 1.647026928509739,
+        "count": 10,
+        "p90": 1.1347059073223271,
+        "below_one": 6,
+        "above_one": 4
+      },
+      "accepted_latency_p99_ns": {
+        "min": 0.6600505851588289,
+        "median": 1.0933439900334159,
+        "max": 1.4884154384355106,
+        "count": 10,
+        "p90": 1.4082650972364381,
+        "below_one": 5,
+        "above_one": 5
+      },
+      "close_ns": {
+        "min": 0.6531877663149002,
+        "median": 0.9191618175201397,
+        "max": 6.245517135648271,
+        "count": 10,
+        "p90": 1.498191436242396,
+        "below_one": 6,
+        "above_one": 4
+      },
+      "drain_ns": {
+        "min": 0.6531809942090775,
+        "median": 0.9191598759903938,
+        "max": 6.245301300839079,
+        "count": 10,
+        "p90": 1.4981887023424438,
+        "below_one": 6,
+        "above_one": 4
+      },
+      "queued_after_submit_bytes": {
+        "min": 0.777211347070869,
+        "median": 1.0436093863862097,
+        "max": 1.5176043320357524,
+        "count": 10,
+        "p90": 1.4738191138777004,
+        "below_one": 5,
+        "above_one": 5
+      },
+      "submit_attempts_per_sec": {
+        "min": 0.8187196061257392,
+        "median": 0.9611512855073824,
+        "max": 1.1818279237896792,
+        "count": 10,
+        "p90": 1.1371130995912813,
+        "below_one": 7,
+        "above_one": 3
+      }
+    }
+  ]
+}

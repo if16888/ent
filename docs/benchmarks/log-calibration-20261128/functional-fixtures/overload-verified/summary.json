@@ -1,0 +1,55 @@
+{
+  "planned": 1,
+  "completed": 1,
+  "invalid": 0,
+  "complete": true,
+  "groups": [
+    {
+      "scenario": "buffered:4:2048",
+      "variant": "base",
+      "written_per_sec": {
+        "min": 331583.7591339513,
+        "median": 331583.7591339513,
+        "max": 331583.7591339513,
+        "count": 1
+      },
+      "cpu_ns_per_written": {
+        "min": 7875.219500761748,
+        "median": 7875.219500761748,
+        "max": 7875.219500761748,
+        "count": 1
+      },
+      "accepted_latency_p99_ns": {
+        "min": 59207,
+        "median": 59207,
+        "max": 59207,
+        "count": 1
+      },
+      "close_ns": {
+        "min": 1672653,
+        "median": 1672653,
+        "max": 1672653,
+        "count": 1
+      },
+      "drain_ns": {
+        "min": 1674650,
+        "median": 1674650,
+        "max": 1674650,
+        "count": 1
+      },
+      "queued_after_submit_bytes": {
+        "min": 1047736,
+        "median": 1047736,
+        "max": 1047736,
+        "count": 1
+      },
+      "submit_attempts_per_sec": {
+        "min": 831275.1998479099,
+        "median": 831275.1998479099,
+        "max": 831275.1998479099,
+        "count": 1
+      }
+    }
+  ],
+  "paired_ratios": []
+}
