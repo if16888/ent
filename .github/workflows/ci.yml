@@ -42,6 +42,9 @@ jobs:
       - name: Install and downstream consumer check
         run: ./scripts/run-ci-linux.sh install-consumer
 
+      - name: Lua shared/static configuration and relocated SDK
+        run: python3 scripts/validate-lua-config.py --build-dir build-lua-config --with-db
+
       - name: Performance Smoke
         run: ./scripts/run-ci-linux.sh perf
 
@@ -91,7 +94,7 @@ jobs:
           UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1:log_path=${{ github.workspace }}/ci-logs/asan-ubsan/ubsan
         run: >-
           ctest --test-dir "$BUILD_DIR" --output-on-failure
-          -R "^(test_ent_init|test_ent_init_concurrency|test_ent_log|test_ent_db|test_ent_db_pgsql_results|test_ent_db_sqlite_contract|test_ent_db_reinit_failure|test_ent_db_limits|test_ent_db_sqlite_partial_row|test_ent_shm|test_ent_shm_security|test_ent_script|test_ent_script_return_compat|test_ent_thread|test_security|test_utl_timer|test_utl_timer_thread_safety|test_utl_timer_rt_self_delete|test_utl_tpool_integration)$"
+          -R "^(test_ent_init|test_ent_init_concurrency|test_ent_log|test_ent_db|test_ent_db_pgsql_results|test_ent_db_sqlite_contract|test_ent_db_reinit_failure|test_ent_db_limits|test_ent_db_sqlite_partial_row|test_ent_shm|test_ent_shm_security|test_ent_script|test_ent_script_return_compat|test_ent_script_lifecycle|test_ent_script_init_failure|test_ent_thread|test_security|test_utl_timer|test_utl_timer_thread_safety|test_utl_timer_rt_self_delete|test_utl_tpool_integration)$"
 
       - name: Upload sanitizer logs
         if: always()
@@ -161,6 +164,7 @@ jobs:
       WINDOWS_CMAKE_PLATFORM: x64
       VCPKG_TARGET_TRIPLET: x64-windows
       ENT_ENABLE_ASAN: ON
+      ENT_ENABLE_LUA: ON
       CI_LOG_DIR: ${{ github.workspace }}/ci-logs/windows-asan
 
     steps:
@@ -241,7 +245,7 @@ jobs:
           Push-Location $env:BUILD_DIR
           try {
             ctest -C Release --output-on-failure -V `
-              -R "^(test_ent_init|test_ent_init_concurrency|test_ent_log|test_ent_db|test_ent_db_pgsql_results|test_ent_db_sqlite_contract|test_ent_db_reinit_failure|test_ent_thread|test_ent_thread_failures|test_utl_timer|test_utl_tpool_integration)$" `
+              -R "^(test_ent_init|test_ent_init_concurrency|test_ent_log|test_ent_db|test_ent_db_pgsql_results|test_ent_db_sqlite_contract|test_ent_db_reinit_failure|test_ent_thread|test_ent_thread_failures|test_ent_script_lifecycle|test_ent_script_init_failure|test_utl_timer|test_utl_tpool_integration)$" `
               *>&1 | Tee-Object -FilePath (Join-Path $logDir "ctest-windows-asan.log")
             if ($LASTEXITCODE -ne 0) {
               exit $LASTEXITCODE
@@ -329,6 +333,11 @@ jobs:
       - name: Install and downstream consumer check
         shell: pwsh
         run: .\scripts\run-ci-windows.ps1 install-consumer
+
+      - name: Lua shared-only DLL and relocated SDK
+        if: matrix.arch == 'x64'
+        shell: pwsh
+        run: python scripts/validate-lua-config.py --build-dir build-lua-config --platform x64 --profiles shared-external shared-off
 
       - name: Performance Smoke
         shell: pwsh

@@ -12,6 +12,7 @@ $LogDir = if ($env:CI_LOG_DIR) { [System.IO.Path]::GetFullPath($env:CI_LOG_DIR) 
 $EnableSqlite = if ($env:ENT_ENABLE_SQLITE) { $env:ENT_ENABLE_SQLITE } else { "ON" }
 $EnableMysql = if ($env:ENT_ENABLE_MYSQL) { $env:ENT_ENABLE_MYSQL } else { "ON" }
 $EnablePgsql = if ($env:ENT_ENABLE_PGSQL) { $env:ENT_ENABLE_PGSQL } else { "ON" }
+$EnableLua = if ($env:ENT_ENABLE_LUA) { $env:ENT_ENABLE_LUA } else { "OFF" }
 $ToolchainFile = if ($env:CMAKE_TOOLCHAIN_FILE) {
     $env:CMAKE_TOOLCHAIN_FILE
 } elseif ($env:VCPKG_ROOT) {
@@ -58,7 +59,8 @@ function Run-Configure {
         "-DVCPKG_TARGET_TRIPLET=$Triplet",
         "-DENT_ENABLE_SQLITE=$EnableSqlite",
         "-DENT_ENABLE_MYSQL=$EnableMysql",
-        "-DENT_ENABLE_PGSQL=$EnablePgsql"
+        "-DENT_ENABLE_PGSQL=$EnablePgsql",
+        "-DENT_ENABLE_LUA=$EnableLua"
     )
 
     if ($env:ENT_ENABLE_ASAN -eq "ON") {
@@ -92,7 +94,7 @@ function Run-Test {
         Push-Location $BuildDir
         try {
             ctest -C Release --output-on-failure `
-                -R "test_ent_init|test_ent_msg|test_utl_dll|test_utl_thread|test_utl_lock_cv|test_ent_thread|test_ent_thread_failures|test_utl_tpool|test_utl_tpool_lifecycle|test_utl_tpool_integration|test_utl_timer|test_utl_socket|test_ent_db|test_ent_log|test_ent_shm|test_security|test_ent_optional_backends|test_perf_ent_log_partial_start|test_perf_ent_log_accounting|test_log_baseline_collector"
+                -R "test_ent_init|test_ent_msg|test_utl_dll|test_utl_thread|test_utl_lock_cv|test_ent_thread|test_ent_thread_failures|test_utl_tpool|test_utl_tpool_lifecycle|test_utl_tpool_integration|test_utl_timer|test_utl_socket|test_ent_db|test_ent_log|test_ent_shm|test_security|test_ent_optional_backends|test_ent_script_lifecycle|test_ent_script_init_failure|test_perf_ent_log_partial_start|test_perf_ent_log_accounting|test_log_baseline_collector"
         }
         finally {
             Pop-Location

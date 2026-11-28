@@ -92,6 +92,13 @@ if(ENT_BUILD_EXAMPLES)
     add_subdirectory(example)
 endif()
 if(BUILD_TESTING)
+    # Public API tests use a product that this configuration actually builds.
+    # Preserve the existing static coverage when both products are available.
+    if(TARGET ent_s)
+        set(ENT_TEST_PUBLIC_TARGET ent_s)
+    else()
+        set(ENT_TEST_PUBLIC_TARGET ent)
+    endif()
     add_subdirectory(test)
     add_subdirectory(test_optional)
     add_subdirectory(test_codegen)

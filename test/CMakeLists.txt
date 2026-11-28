@@ -1,5 +1,3 @@
-add_compile_definitions(LINKING_LIBENT)
-
 get_property(ENT_ENABLE_SQLITE CACHE ENT_ENABLE_SQLITE PROPERTY VALUE)
 get_property(ENT_ENABLE_MYSQL CACHE ENT_ENABLE_MYSQL PROPERTY VALUE)
 get_property(ENT_ENABLE_PGSQL CACHE ENT_ENABLE_PGSQL PROPERTY VALUE)
@@ -87,7 +85,7 @@ target_include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}/../comm
 )
 
-target_link_libraries(test_ent_init_concurrency PRIVATE ent_s)
+target_link_libraries(test_ent_init_concurrency PRIVATE ${ENT_TEST_PUBLIC_TARGET})
 
 if(APPLE OR UNIX)
   target_link_libraries(test_ent_init_concurrency PRIVATE pthread)
@@ -95,72 +93,61 @@ endif()
 
 add_test(NAME test_ent_init_concurrency COMMAND test_ent_init_concurrency)
 
+add_executable(test_ent_msg test_ent_msg.c)
+target_link_libraries(test_ent_msg PRIVATE ${ENT_TEST_PUBLIC_TARGET})
+# Windows does not export the raw legacy data table from the DLL. Keep
+# the complete catalog ABI assertion in the existing static test gate.
 if(TARGET ent_s)
-  add_executable(
-    test_ent_msg
-    test_ent_msg.c
-  )
+  target_compile_definitions(test_ent_msg PRIVATE ENT_TEST_LEGACY_MSG_CATALOG=1)
+endif()
+add_test(NAME test_ent_msg COMMAND test_ent_msg)
 
-  target_include_directories(
-    test_ent_msg
-    PRIVATE
-      ${CMAKE_CURRENT_SOURCE_DIR}/../inc
-      ${CMAKE_CURRENT_SOURCE_DIR}/../comm
-  )
+add_executable(test_ent_script test_ent_script.c)
+target_include_directories(test_ent_script PRIVATE ../comm)
+target_link_libraries(test_ent_script PRIVATE ${ENT_TEST_PUBLIC_TARGET})
+if(APPLE OR UNIX)
+  target_link_libraries(test_ent_script PRIVATE pthread)
+endif()
+add_test(NAME test_ent_script COMMAND test_ent_script)
 
-  if(TARGET ent_msg_codegen)
-    add_dependencies(test_ent_msg ent_msg_codegen)
+add_executable(test_ent_script_lifecycle test_ent_script_lifecycle.c)
+target_link_libraries(test_ent_script_lifecycle PRIVATE ${ENT_TEST_PUBLIC_TARGET})
+set(ENT_SCRIPT_FIXTURE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/lua")
+add_test(NAME test_ent_script_lifecycle
+  COMMAND test_ent_script_lifecycle "${ENT_SCRIPT_FIXTURE_DIR}")
+set_tests_properties(test_ent_script_lifecycle PROPERTIES TIMEOUT 30)
+
+if(ENT_ENABLE_LUA)
+  # Do not add test hooks to the shipping library or its public headers.
+  add_executable(test_ent_script_init_failure test_ent_script_lifecycle.c ../comm/ent_script.c)
+  target_compile_definitions(test_ent_script_init_failure PRIVATE
+    ENT_ENABLE_LUA=1 ENT_SCRIPT_INIT_TEST_HOOKS=1)
+  target_include_directories(test_ent_script_init_failure PRIVATE ../inc)
+  if(ENT_LUA_TARGET)
+    target_link_libraries(test_ent_script_init_failure PRIVATE ${ENT_LUA_TARGET})
+  else()
+    target_link_libraries(test_ent_script_init_failure PRIVATE ${ENT_LUA_DEP_TARGET})
   endif()
-
-  target_link_libraries(test_ent_msg PRIVATE ent_s)
-
-  add_test(NAME test_ent_msg COMMAND test_ent_msg)
-
-  add_executable(
-    test_ent_script
-    test_ent_script.c
-  )
-
-  target_include_directories(
-    test_ent_script
-    PRIVATE
-      ${CMAKE_CURRENT_SOURCE_DIR}/../inc
-      ${CMAKE_CURRENT_SOURCE_DIR}/../comm
-  )
-
-  if(TARGET ent_msg_codegen)
-    add_dependencies(test_ent_script ent_msg_codegen)
-  endif()
-
-  target_link_libraries(test_ent_script PRIVATE ent_s)
-
   if(APPLE OR UNIX)
-    target_link_libraries(test_ent_script PRIVATE pthread)
+    target_link_libraries(test_ent_script_init_failure PRIVATE pthread)
   endif()
-
-  add_test(NAME test_ent_script COMMAND test_ent_script)
+  add_test(NAME test_ent_script_init_failure
+    COMMAND test_ent_script_init_failure "${ENT_SCRIPT_FIXTURE_DIR}")
+  set_tests_properties(test_ent_script_init_failure PROPERTIES TIMEOUT 30)
 endif()
 
+# Preserve the existing upstream gate for either selected Lua provider.
+# Its usage requirements come from the selected target, never mixed headers.
 if(ENT_ENABLE_LUA AND (ENT_LUA_TARGET OR ENT_LUA_DEP_TARGET))
   add_executable(test_lua_upstream test_lua_upstream.c)
-
-  target_include_directories(
-    test_lua_upstream
-    PRIVATE
-      ${CMAKE_CURRENT_SOURCE_DIR}/../3rd/lua/src
-      ${ENT_LUA_INCLUDE_DIR}
-  )
-
   if(ENT_LUA_TARGET)
     target_link_libraries(test_lua_upstream PRIVATE ${ENT_LUA_TARGET})
   else()
     target_link_libraries(test_lua_upstream PRIVATE ${ENT_LUA_DEP_TARGET})
   endif()
-
   if(APPLE OR UNIX)
     target_link_libraries(test_lua_upstream PRIVATE m)
   endif()
-
   add_test(NAME test_lua_upstream COMMAND test_lua_upstream)
 endif()
 
@@ -540,7 +527,7 @@ target_include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}/../comm
 )
 
-target_link_libraries(test_ent_shm PRIVATE ent_s)
+target_link_libraries(test_ent_shm PRIVATE ${ENT_TEST_PUBLIC_TARGET})
 
 add_test(NAME test_ent_shm COMMAND test_ent_shm)
 
@@ -804,29 +791,16 @@ add_test(NAME test_log_baseline_collector
   COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/test_log_baseline.py")
 set_tests_properties(test_log_baseline_collector PROPERTIES TIMEOUT 20)
 
-if(TARGET ent_msg_codegen)
-  get_property(_ent_test_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
-  foreach(_ent_target IN LISTS _ent_test_targets)
-    if(NOT _ent_target STREQUAL "ent_msg_codegen")
-      get_target_property(_ent_target_type ${_ent_target} TYPE)
-      if(_ent_target_type STREQUAL "EXECUTABLE")
-        add_dependencies(${_ent_target} ent_msg_codegen)
-      endif()
-    endif()
-  endforeach()
-endif()
 
-if(TARGET ent_s)
-  add_executable(test_ent_db_limits test_ent_db_limits.c)
-  target_include_directories(test_ent_db_limits PRIVATE ../inc)
-  target_link_libraries(test_ent_db_limits PRIVATE ent_s)
-  add_test(NAME test_ent_db_limits COMMAND test_ent_db_limits)
-endif()
+add_executable(test_ent_db_limits test_ent_db_limits.c)
+target_include_directories(test_ent_db_limits PRIVATE ../inc)
+target_link_libraries(test_ent_db_limits PRIVATE ${ENT_TEST_PUBLIC_TARGET})
+add_test(NAME test_ent_db_limits COMMAND test_ent_db_limits)
 
-if(TARGET ent_s AND ENT_MYSQL_FOUND AND ENT_PGSQL_FOUND)
+if(ENT_MYSQL_FOUND AND ENT_PGSQL_FOUND)
   add_executable(test_ent_db_limits_live test_ent_db_limits_live.c)
   target_include_directories(test_ent_db_limits_live PRIVATE ../inc)
-  target_link_libraries(test_ent_db_limits_live PRIVATE ent_s)
+  target_link_libraries(test_ent_db_limits_live PRIVATE ${ENT_TEST_PUBLIC_TARGET})
   add_test(NAME test_ent_db_limits_live COMMAND test_ent_db_limits_live)
   set_tests_properties(test_ent_db_limits_live PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
 endif()
@@ -849,7 +823,7 @@ if(TARGET ent_s)
   add_test(NAME test_utl_malloc COMMAND test_utl_malloc)
 endif()
 
-if(ENT_ENABLE_PGSQL AND ENT_PGSQL_FOUND)
+if(TARGET ent_s AND ENT_ENABLE_PGSQL AND ENT_PGSQL_FOUND)
   add_executable(test_ent_pgsql_rewrite
     test_ent_pgsql_rewrite.c
     ../comm/ent_db_pgsql.c)
@@ -878,7 +852,7 @@ if(TARGET ent_s AND ENT_ENABLE_PGSQL AND ENT_PGSQL_FOUND)
   add_test(NAME test_ent_db_pgsql_results COMMAND test_ent_db_pgsql_results)
 endif()
 
-if(ENT_ENABLE_SQLITE AND ENT_SQLITE_FOUND)
+if(TARGET ent_s AND ENT_ENABLE_SQLITE AND ENT_SQLITE_FOUND)
   add_executable(test_sqlite_write_callback test_sqlite_write_callback.c)
   target_include_directories(test_sqlite_write_callback PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../inc
@@ -888,7 +862,7 @@ if(ENT_ENABLE_SQLITE AND ENT_SQLITE_FOUND)
   add_test(NAME test_sqlite_write_callback COMMAND test_sqlite_write_callback)
 endif()
 
-if(TARGET ent_s AND ENT_ENABLE_SQLITE AND ENT_SQLITE_FOUND)
+if(ENT_ENABLE_SQLITE AND ENT_SQLITE_FOUND)
   add_executable(test_ent_db_sqlite_contract test_ent_db_sqlite_contract.c)
   if(TARGET ent_msg_codegen)
     add_dependencies(test_ent_db_sqlite_contract ent_msg_codegen)
@@ -896,7 +870,7 @@ if(TARGET ent_s AND ENT_ENABLE_SQLITE AND ENT_SQLITE_FOUND)
   target_include_directories(test_ent_db_sqlite_contract PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../inc)
   ent_test_link_db_deps(test_ent_db_sqlite_contract)
-  target_link_libraries(test_ent_db_sqlite_contract PRIVATE ent_s)
+  target_link_libraries(test_ent_db_sqlite_contract PRIVATE ${ENT_TEST_PUBLIC_TARGET})
   add_test(NAME test_ent_db_sqlite_contract COMMAND test_ent_db_sqlite_contract)
 endif()
 
@@ -911,3 +885,17 @@ if(UNIX)
   target_compile_definitions(test_utl_time_faults PRIVATE clock_gettime=iUTL_TestClockGettime)
   add_test(NAME test_utl_time_faults COMMAND test_utl_time_faults)
 endif()
+
+# Source-level fixtures use ordinary extern declarations. Public shared
+# consumers must retain DLL import declarations on Windows.
+get_property(_ent_test_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+foreach(_ent_target IN LISTS _ent_test_targets)
+  get_target_property(_ent_target_type ${_ent_target} TYPE)
+  if(_ent_target_type STREQUAL "EXECUTABLE")
+    get_target_property(_ent_test_links ${_ent_target} LINK_LIBRARIES)
+    if(NOT "ent" IN_LIST _ent_test_links)
+      target_compile_definitions(${_ent_target} PRIVATE LINKING_LIBENT)
+    endif()
+    add_dependencies(${_ent_target} ent_msg_codegen)
+  endif()
+endforeach()

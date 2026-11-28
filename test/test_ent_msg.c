@@ -255,6 +255,7 @@ int main(void)
         return EXIT_FAILURE;
     }
 
+#ifdef ENT_TEST_LEGACY_MSG_CATALOG
     {
         size_t i;
         for(i = 0; i < g_ent_msg_items_count; i++)
@@ -268,8 +269,13 @@ int main(void)
     }
 
     if(expect_true(g_ent_msg_items_count == 131,
-                   "legacy exported catalog size must remain ABI compatible") != 0 ||
-       expect_true(strcmp(ENT_MsgText(ENT_INIT_HANDLE_ALLOCFAIL), "allocate runtime handle failed") == 0,
+                   "legacy exported catalog size must remain ABI compatible") != 0)
+    {
+        return EXIT_FAILURE;
+    }
+#endif
+
+    if(expect_true(strcmp(ENT_MsgText(ENT_INIT_HANDLE_ALLOCFAIL), "allocate runtime handle failed") == 0,
                    "new runtime allocation status must resolve through the generated extension") != 0 ||
        expect_true(strcmp(ENT_MsgText(ENT_TMR_IN_USE), "timer close is already in progress") == 0,
                    "new timer busy status must resolve through the generated extension") != 0)

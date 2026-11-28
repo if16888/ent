@@ -129,6 +129,9 @@ jobs:
       - name: Full test suite
         run: ./scripts/run-ci-linux.sh test
 
+      - name: Vendored Lua lifecycle and relocated shared SDK
+        run: python3 scripts/validate-lua-config.py --build-dir build-lua-config --profiles shared-vendored
+
       - name: Timer lifecycle stress 20x
         shell: bash
         run: |

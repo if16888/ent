@@ -526,6 +526,13 @@ static MSG_ID_T iENT_ScriptLoadChunk(lua_State* state,
 #endif
 }
 
+#if defined(ENT_SCRIPT_INIT_TEST_HOOKS)
+/* Only the private, direct-source lifecycle fixture can inject this failure. */
+extern bool iENT_ScriptTestFailOpenAllocation(unsigned int opened);
+extern void iENT_ScriptTestReset(size_t remaining);
+static unsigned int sScriptOpenedLibraries;
+#endif
+
 static void* iENT_ScriptLuaAllocate(void* userData,
                                     void* pointer,
                                     size_t oldSize,
@@ -553,6 +560,14 @@ static void* iENT_ScriptLuaAllocate(void* userData,
     {
         return NULL;
     }
+
+#if defined(ENT_SCRIPT_INIT_TEST_HOOKS)
+    if(newSize > oldSize && sScriptOpenedLibraries > 0 &&
+       iENT_ScriptTestFailOpenAllocation(sScriptOpenedLibraries))
+    {
+        return NULL;
+    }
+#endif
 
     resized = realloc(pointer, newSize);
     if(resized == NULL)
@@ -585,7 +600,7 @@ static void iENT_ScriptEndExecution(lua_State* state)
     gEntScriptCtx.luaInstructionsRemaining = 0;
 }
 
-static void iENT_ScriptOpenAllowedLibraries(lua_State* state)
+static int iENT_ScriptOpenAllowedLibraries(lua_State* state)
 {
     static const luaL_Reg allowedLibraries[] = {
         {LUA_GNAME, luaopen_base},
@@ -602,6 +617,9 @@ static void iENT_ScriptOpenAllowedLibraries(lua_State* state)
     {
         luaL_requiref(state, library->name, library->func, 1);
         lua_pop(state, 1);
+#if defined(ENT_SCRIPT_INIT_TEST_HOOKS)
+        ++sScriptOpenedLibraries;
+#endif
     }
 
     lua_pushnil(state);
@@ -612,6 +630,16 @@ static void iENT_ScriptOpenAllowedLibraries(lua_State* state)
     lua_setglobal(state, "load");
     lua_pushnil(state);
     lua_setglobal(state, "collectgarbage");
+    return 0;
+}
+
+static const char* iENT_ScriptErrorReason(lua_State* state)
+{
+    if(lua_type(state, -1) == LUA_TSTRING)
+    {
+        return lua_tostring(state, -1);
+    }
+    return "lua runtime error";
 }
 
 typedef struct
@@ -724,9 +752,26 @@ static int iENT_ScriptProtectedCall(lua_State* state)
 }
 #endif
 
+static void iENT_ScriptResetLocked(void)
+{
+#if ENT_ENABLE_LUA
+    if(gEntScriptCtx.state != NULL)
+    {
+        lua_close(gEntScriptCtx.state);
+    }
+#if defined(ENT_SCRIPT_INIT_TEST_HOOKS)
+    iENT_ScriptTestReset(gEntScriptCtx.luaMemoryUsed);
+#endif
+#endif
+    memset(&gEntScriptCtx, 0, sizeof(gEntScriptCtx));
+}
+
 ENT_PUBLIC MSG_ID_T ENT_ScriptInit(const char* scriptRoot)
 {
     MSG_ID_T sts = ENT_SYS_NORMAL;
+#if ENT_ENABLE_LUA
+    int rc = 0;
+#endif
 
     iENT_ScriptLock();
     if(gEntScriptCtx.isInit == true)
@@ -754,12 +799,25 @@ ENT_PUBLIC MSG_ID_T ENT_ScriptInit(const char* scriptRoot)
     gEntScriptCtx.state = lua_newstate(iENT_ScriptLuaAllocate, &gEntScriptCtx);
     if(gEntScriptCtx.state == NULL)
     {
-        memset(gEntScriptCtx.scriptRoot, 0, sizeof(gEntScriptCtx.scriptRoot));
+        fprintf(stderr, "ENT_ScriptInit failed,reason[unable to create Lua state]\n");
+        iENT_ScriptResetLocked();
         iENT_ScriptUnlock();
         return ENT_SCR_LOAD_FAILED;
     }
 
-    iENT_ScriptOpenAllowedLibraries(gEntScriptCtx.state);
+    lua_pushcfunction(gEntScriptCtx.state, iENT_ScriptOpenAllowedLibraries);
+    rc = lua_pcall(gEntScriptCtx.state, 0, 0, 0);
+#if defined(ENT_SCRIPT_INIT_TEST_HOOKS)
+    sScriptOpenedLibraries = 0;
+#endif
+    if(rc != LUA_OK)
+    {
+        fprintf(stderr, "ENT_ScriptInit failed,reason[%s]\n",
+                iENT_ScriptErrorReason(gEntScriptCtx.state));
+        iENT_ScriptResetLocked();
+        iENT_ScriptUnlock();
+        return ENT_SCR_LOAD_FAILED;
+    }
 #endif
 
     gEntScriptCtx.isInit = true;
@@ -815,7 +873,7 @@ ENT_PUBLIC MSG_ID_T ENT_ScriptReload(const char* scriptName)
     if(rc != LUA_OK)
     {
         fprintf(stderr, "ENT_ScriptReload compile failed,file[%s],reason[%s]\n",
-                scriptPath, lua_tostring(gEntScriptCtx.state, -1));
+                scriptPath, iENT_ScriptErrorReason(gEntScriptCtx.state));
         lua_pop(gEntScriptCtx.state, 1);
         ret = ENT_SCR_COMPILE_FAILED;
         goto END_OF_ROUTINE;
@@ -827,7 +885,7 @@ ENT_PUBLIC MSG_ID_T ENT_ScriptReload(const char* scriptName)
     if(rc != LUA_OK)
     {
         fprintf(stderr, "ENT_ScriptReload runtime failed,file[%s],reason[%s]\n",
-                scriptPath, lua_tostring(gEntScriptCtx.state, -1));
+                scriptPath, iENT_ScriptErrorReason(gEntScriptCtx.state));
         lua_pop(gEntScriptCtx.state, 1);
         ret = ENT_SCR_RUNTIME_FAILED;
         goto END_OF_ROUTINE;
@@ -866,7 +924,6 @@ ENT_PUBLIC MSG_ID_T ENT_ScriptCall(const char* fn,
 #if ENT_ENABLE_LUA
     {
         ENT_SCRIPT_CALL_CTX_T callCtx;
-        const char* reason = "lua runtime error";
         int rc = 0;
 
         memset(&callCtx, 0, sizeof(callCtx));
@@ -884,12 +941,8 @@ ENT_PUBLIC MSG_ID_T ENT_ScriptCall(const char* fn,
         iENT_ScriptEndExecution(gEntScriptCtx.state);
         if(rc != LUA_OK)
         {
-            if(lua_type(gEntScriptCtx.state, -1) == LUA_TSTRING)
-            {
-                reason = lua_tostring(gEntScriptCtx.state, -1);
-            }
             fprintf(stderr, "ENT_ScriptCall runtime failed,fn[%s],reason[%s]\n",
-                    fn, reason);
+                    fn, iENT_ScriptErrorReason(gEntScriptCtx.state));
             lua_pop(gEntScriptCtx.state, 1);
             ret = ENT_SCR_RUNTIME_FAILED;
             goto END_OF_ROUTINE;
@@ -920,15 +973,7 @@ ENT_PUBLIC MSG_ID_T ENT_ScriptClose(void)
         return ENT_SCR_NOT_INITIALIZED;
     }
 
-#if ENT_ENABLE_LUA
-    if(gEntScriptCtx.state != NULL)
-    {
-        lua_close(gEntScriptCtx.state);
-        gEntScriptCtx.state = NULL;
-    }
-#endif
-
-    memset(&gEntScriptCtx, 0, sizeof(gEntScriptCtx));
+    iENT_ScriptResetLocked();
     ret = ENT_SYS_NORMAL;
     iENT_ScriptUnlock();
     return ret;

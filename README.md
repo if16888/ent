@@ -86,7 +86,9 @@ Windows 下**不能在同一个最终目标里混用 32 位和 64 位库**。
 - `-DENT_ENABLE_LUA=ON|OFF`
   - 是否启用 Lua 脚本后端（默认 OFF）。
 - `-DENT_LUA_LINK_MODE=static|shared`
-  - Lua 链接方式。
+  - Lua 链接方式：vendored 静态库（默认）或外部 Lua 5.4 共享库。
+- `-DENT_BUILD_STATIC=ON|OFF` / `-DENT_BUILD_SHARED=ON|OFF`
+  - 控制 ent 本身的静态及共享库产物；至少启用一种。公开 API 测试优先链接静态产物，纯共享构建则链接共享产物。
 
 示例：只构建库本体，不构建 example / test，且关闭 PostgreSQL 后端：
 
@@ -624,6 +626,35 @@ cmake -S . -B build -DENT_ENABLE_LUA=ON -DENT_LUA_LINK_MODE=static
 
 若源码树不完整，构建系统会给出 warning 并自动关闭 Lua 后端。
 
+共享模式使用外部 Lua 5.4 的开发头文件及共享链接库（Windows 为 DLL 的 import library），
+不会用 vendored 头文件替代外部依赖。构建与已安装的 ent CMake 包使用同一个依赖发现模块。
+例如只构建 ent 共享产物：
+
+```bash
+cmake -S . -B build-lua -DENT_BUILD_STATIC=OFF -DENT_BUILD_SHARED=ON \
+  -DENT_ENABLE_LUA=ON -DENT_LUA_LINK_MODE=shared \
+  -DCMAKE_PREFIX_PATH=/path/to/lua-5.4
+cmake --build build-lua
+```
+
+亦可显式设置 `EntLua_INCLUDE_DIR` 和 `EntLua_LIBRARY`。构建时如果没有找到兼容的
+头文件及链接库，仍会发出 warning 并把 `ENT_ENABLE_LUA` 设置为 OFF；检查
+CMakeCache.txt 确认实际配置。安装后使用该模式的 SDK 时，Lua 5.4 开发依赖须可被
+CMake 找到，其共享运行库也须在应用的运行时搜索路径中。
+
+`ENT_ScriptInit` 在初始化 Lua 库失败时返回 `ENT_SCR_LOAD_FAILED`，
+释放未完成的状态，允许随后重新初始化。正常规则加载失败仍采用原有状态码；
+保留普通字符串错误原因，其他错误对象使用固定诊断文本；成功的调用契约不变。
+
+离线构建、链接和重定位 SDK 验证（需要新构建目录）：
+
+```bash
+python3 scripts/validate-lua-config.py --build-dir build-lua-config
+```
+
+该验证从仓库内现有 Lua 源码构建一个独立共享依赖，校验四种配置以及普通业务脚本、
+初始化失败后重试、资源释放和已安装 SDK。无需下载额外 Lua 包。
+
 ---
 
 ## 13. 兼容性说明
@@ -695,7 +726,7 @@ scripts\run-ci-wsl.ps1
 - SQLite 对应 `sqlite3`
 - MySQL / MariaDB 对应 `libmariadb` 或 `mysqlclient`
 - PostgreSQL 对应 `libpq`
-- Lua 仍然使用仓库内的 `3rd/lua` 源码目录，默认关闭。启用后只注册
+- Lua 默认关闭，静态模式使用仓库内的 `3rd/lua` 源码目录，共享模式使用兼容的外部 Lua 5.4。启用后只注册
   base/coroutine/table/string/math/utf8 白名单库，不提供 `require`、`package`、
   `io`、`os`、`debug`、`load`、`loadfile` 或 `dofile`。
 - 规则文件只接受 Lua 文本源码，不接受预编译字节码；单个源码文件最大 1 MiB，
