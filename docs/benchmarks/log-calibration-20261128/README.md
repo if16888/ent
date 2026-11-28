@@ -180,7 +180,7 @@ supported by the natural-workload admission evidence.
 - No shipping source, public header, message-code, lifecycle behavior
   or ABI changed. Scope is only the public log benchmark, tests and
   evidence. Native Windows and ARM64 and standard remote gates remain
-  to be verified by PR CI; local DB/Lua and external services were not used.
+  to be completed by PR CI; see [initial CI triage](ci-triage.md); local DB/Lua and external services were not used.
 
 Reproduce using the recorded build options, a separate temp root, and
 `scripts/log_baseline.py` as in [the design](../../log-benchmark-design.md).
