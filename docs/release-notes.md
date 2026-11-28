@@ -38,6 +38,12 @@
   unchanged (including ordinary DDL and transaction control), otherwise
   use SQLite's direct change count. A later rollback does not revise
   earlier statement callbacks.
+- SQLite parameterized reads and writes now require one preparable statement
+  per call. Ordinary trailing separators, whitespace and comments remain
+  accepted. Calls that do not satisfy the single-statement contract return
+  `ENT_DBS_PREPARE_FAILED` before binding, stepping or the result callback,
+  rather than silently ignoring remaining SQL text. Call each statement
+  separately; raw API and other backend behavior are unchanged.
 
 ## DB handle migration from historical auto-replacement
 

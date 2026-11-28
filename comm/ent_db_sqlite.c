@@ -459,6 +459,39 @@ static MSG_ID_T iENT_DbSqliteExecWrite(sqlite3* dbHandle,
     return ENT_SYS_NORMAL;
 }
 
+/* Inspect only the suffix after SQLite's first prepared statement. Do not
+ * prepare it again: the parameterized contract permits just one statement. */
+static bool iENT_DbSqliteTailEmpty(const char* tail)
+{
+    if(tail == NULL) return false;
+
+    while(*tail != '\0')
+    {
+        if(*tail == ' ' || *tail == '\t' || *tail == '\n' || *tail == '\r' ||
+           *tail == '\f' || *tail == ';')
+        {
+            tail++;
+            continue;
+        }
+        if(tail[0] == '-' && tail[1] == '-')
+        {
+            tail += 2;
+            while(*tail != '\0' && *tail != '\n') tail++;
+            continue;
+        }
+        if(tail[0] == '/' && tail[1] == '*')
+        {
+            const char* end = strstr(tail + 2, "*/");
+            /* SQLite comments also extend to the end of input. */
+            if(end == NULL) return true;
+            tail = end + 2;
+            continue;
+        }
+        return false;
+    }
+    return true;
+}
+
 static MSG_ID_T iENT_DbSqliteExecPrepared(sqlite3* dbHandle,
                                            const char* sql,
                                            const ENT_DB_PARAM* params,
@@ -469,13 +502,21 @@ static MSG_ID_T iENT_DbSqliteExecPrepared(sqlite3* dbHandle,
 {
     MSG_ID_T sts = ENT_SYS_NORMAL;
     sqlite3_stmt* stmt = NULL;
+    const char* tail = NULL;
     int rc;
 
-    rc = sqlite3_prepare_v2(dbHandle, sql, -1, &stmt, NULL);
+    rc = sqlite3_prepare_v2(dbHandle, sql, -1, &stmt, &tail);
     if(rc != SQLITE_OK)
     {
         IENT_LOG_ERROR("sqlite prepare failed:[%d]->[%s]\n", rc, sqlite3_errmsg(dbHandle));
-        return ENT_DBS_PREPARE_FAILED;
+        sts = ENT_DBS_PREPARE_FAILED;
+        goto END_OF_ROUTINE;
+    }
+    if(stmt == NULL || !iENT_DbSqliteTailEmpty(tail))
+    {
+        IENT_LOG_ERROR("sqlite parameterized calls require one statement.\n");
+        sts = ENT_DBS_PREPARE_FAILED;
+        goto END_OF_ROUTINE;
     }
 
     sts = iENT_DbSqliteBindParams(stmt, params, paramCount);
