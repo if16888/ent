@@ -47,6 +47,8 @@ typedef struct DB_READ_HEADER
     ENT_BOOL isFetchMore;// whether more rows are available
 }DB_READ_HEADER;
 
+/* Read result cells use NULL for SQL NULL and a non-NULL empty string for
+ * empty text. Callback storage is borrowed only for the duration of the call. */
 typedef void(* SqlResultCB)(char** fields,char** rowRes,long long rowNum,int columnNum,void* userData);
 
 typedef enum ENT_DB_PARAM_TYPE_TAG
