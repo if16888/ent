@@ -47,6 +47,8 @@ typedef struct DB_READ_HEADER
     ENT_BOOL isFetchMore;// whether more rows are available
 }DB_READ_HEADER;
 
+/* Read result cells use NULL for SQL NULL and a non-NULL empty string for
+ * empty text. Callback storage is borrowed only for the duration of the call. */
 typedef void(* SqlResultCB)(char** fields,char** rowRes,long long rowNum,int columnNum,void* userData);
 
 typedef enum ENT_DB_PARAM_TYPE_TAG
@@ -122,6 +124,11 @@ ENT_PUBLIC MSG_ID_T ENT_DbReadParams(DB_HANDLE dbHandle,
                                      SqlResultCB sqlCb,
                                      void* userData);
 
+/* SQLite single-statement write completion matches the raw direct-change
+ * count contract: if the connection's total change count is unchanged
+ * (e.g. ordinary DDL/transaction control), report zero; otherwise use the
+ * direct change count. Rollback does not revise earlier callbacks.
+ * Completion uses NULL matrices and zero columns. */
 ENT_PUBLIC MSG_ID_T ENT_DbWriteParams(DB_HANDLE dbHandle,
                                       const char* sql,
                                       const ENT_DB_PARAM* params,

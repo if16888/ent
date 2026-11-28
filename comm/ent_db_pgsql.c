@@ -584,24 +584,32 @@ static MSG_ID_T iENT_DbPgSQLCollectRows(PGconn* pgConn, PGresult* res, SqlResult
             int c;
             for(c = 0; c < cols; c++)
             {
+                size_t idx = (size_t)r * (size_t)cols + (size_t)c;
+                size_t cellLen;
                 size_t cellBytes = 0;
                 size_t newPayloadBytes = 0;
-                if(!PQgetisnull(res, r, c) &&
-                   ((size_t)PQgetlength(res, r, c) > ENT_DB_MAX_FIELD_BYTES ||
-                    !iENT_DbCheckedSizeAdd((size_t)PQgetlength(res, r, c), 1, &cellBytes) ||
-                    !iENT_DbCheckedSizeAdd(payloadBytes, cellBytes, &newPayloadBytes) ||
-                    newPayloadBytes > ENT_DB_MAX_RESULT_BYTES))
+
+                /* libpq returns an empty string for NULL as well as empty text.
+                 * Preserve the public callback's distinct NULL cell representation. */
+                if(PQgetisnull(res, r, c))
+                {
+                    rowRes[idx] = NULL;
+                    continue;
+                }
+
+                cellLen = (size_t)PQgetlength(res, r, c);
+                if(cellLen > ENT_DB_MAX_FIELD_BYTES ||
+                   !iENT_DbCheckedSizeAdd(cellLen, 1, &cellBytes) ||
+                   !iENT_DbCheckedSizeAdd(payloadBytes, cellBytes, &newPayloadBytes) ||
+                   newPayloadBytes > ENT_DB_MAX_RESULT_BYTES)
                 {
                     free(fields);
                     free(rowRes);
                     IENT_LOG_ERROR("PgSQL result exceeds the payload limit.\n");
                     return ENT_DBS_ALLOC_FAILED;
                 }
-                rowRes[(size_t)r * (size_t)cols + (size_t)c] = (char*)PQgetvalue(res, r, c);
-                if(!PQgetisnull(res, r, c))
-                {
-                    payloadBytes = newPayloadBytes;
-                }
+                rowRes[idx] = (char*)PQgetvalue(res, r, c);
+                payloadBytes = newPayloadBytes;
             }
         }
     }
@@ -620,6 +628,14 @@ static MSG_ID_T iENT_DbPgSQLCollectRows(PGconn* pgConn, PGresult* res, SqlResult
     (void)pgConn;
     return ENT_SYS_NORMAL;
 }
+
+#ifdef ENT_DB_PGSQL_RESULT_TEST_HOOKS
+/* Private fixture entry: exercise the actual collector without a connection. */
+MSG_ID_T iENT_DbPgSQLTestRows(PGresult* res, SqlResultCB userCb, void* userData)
+{
+    return iENT_DbPgSQLCollectRows(NULL, res, userCb, userData);
+}
+#endif
 
 static MSG_ID_T iENT_DbPgSQLExecPrepared(PGconn* pgConn,
                                          const char* query,

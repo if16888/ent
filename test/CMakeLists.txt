@@ -862,6 +862,22 @@ if(ENT_ENABLE_PGSQL AND ENT_PGSQL_FOUND)
   add_test(NAME test_ent_pgsql_rewrite COMMAND test_ent_pgsql_rewrite)
 endif()
 
+if(TARGET ent_s AND ENT_ENABLE_PGSQL AND ENT_PGSQL_FOUND)
+  add_executable(test_ent_db_pgsql_results
+    test_ent_db_pgsql_results.c
+    ../comm/ent_db_pgsql.c)
+  target_compile_definitions(test_ent_db_pgsql_results PRIVATE ENT_DB_PGSQL_RESULT_TEST_HOOKS=1)
+  if(TARGET ent_msg_codegen)
+    add_dependencies(test_ent_db_pgsql_results ent_msg_codegen)
+  endif()
+  target_include_directories(test_ent_db_pgsql_results PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../inc
+    ${CMAKE_CURRENT_SOURCE_DIR}/../comm)
+  ent_test_link_db_deps(test_ent_db_pgsql_results)
+  target_link_libraries(test_ent_db_pgsql_results PRIVATE ent_s)
+  add_test(NAME test_ent_db_pgsql_results COMMAND test_ent_db_pgsql_results)
+endif()
+
 if(ENT_ENABLE_SQLITE AND ENT_SQLITE_FOUND)
   add_executable(test_sqlite_write_callback test_sqlite_write_callback.c)
   target_include_directories(test_sqlite_write_callback PRIVATE
@@ -870,6 +886,18 @@ if(ENT_ENABLE_SQLITE AND ENT_SQLITE_FOUND)
   ent_test_link_db_deps(test_sqlite_write_callback)
   target_link_libraries(test_sqlite_write_callback PRIVATE ent_s)
   add_test(NAME test_sqlite_write_callback COMMAND test_sqlite_write_callback)
+endif()
+
+if(TARGET ent_s AND ENT_ENABLE_SQLITE AND ENT_SQLITE_FOUND)
+  add_executable(test_ent_db_sqlite_contract test_ent_db_sqlite_contract.c)
+  if(TARGET ent_msg_codegen)
+    add_dependencies(test_ent_db_sqlite_contract ent_msg_codegen)
+  endif()
+  target_include_directories(test_ent_db_sqlite_contract PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../inc)
+  ent_test_link_db_deps(test_ent_db_sqlite_contract)
+  target_link_libraries(test_ent_db_sqlite_contract PRIVATE ent_s)
+  add_test(NAME test_ent_db_sqlite_contract COMMAND test_ent_db_sqlite_contract)
 endif()
 
 add_executable(test_utl_time test_utl_time.c ../comm/utl_time.c)
