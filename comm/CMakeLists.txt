@@ -42,8 +42,6 @@ set(ENT_PGSQL_FOUND OFF CACHE INTERNAL "PostgreSQL backend discovery result")
 set(ENT_SQLITE_RUNTIME "" CACHE INTERNAL "SQLite runtime library")
 set(ENT_MYSQL_RUNTIME "" CACHE INTERNAL "MySQL runtime library")
 set(ENT_PGSQL_RUNTIME "" CACHE INTERNAL "PostgreSQL runtime library")
-set(ENT_LUA_INCLUDE_DIR "" CACHE INTERNAL "Lua include directory")
-set(ENT_LUA_LIBRARY "" CACHE INTERNAL "Lua shared library")
 set(ENT_LUA_TARGET "" CACHE INTERNAL "Lua static target")
 set(ENT_LUA_DEP_TARGET "" CACHE INTERNAL "Lua shared dependency target")
 
@@ -390,28 +388,29 @@ if(ENT_ENABLE_LUA)
     else()
       add_library(ent_lua_static STATIC ${ENT_LUA_SOURCE_FILES})
       set_target_properties(ent_lua_static PROPERTIES POSITION_INDEPENDENT_CODE ON)
-      target_include_directories(ent_lua_static PRIVATE ${ENT_LUA_VENDORED_SRC_DIR})
-      include_directories(${ENT_LUA_VENDORED_SRC_DIR})
+      target_include_directories(ent_lua_static PUBLIC
+        "$<BUILD_INTERFACE:${ENT_LUA_VENDORED_SRC_DIR}>")
       if(UNIX)
         target_link_libraries(ent_lua_static PRIVATE m)
       endif()
       set(ENT_LUA_TARGET ent_lua_static CACHE INTERNAL "Lua static target" FORCE)
     endif()
   else()
-    find_path(
-      ENT_LUA_INCLUDE_DIR
-      lua.h
-      HINTS ${ENT_LUA_VENDORED_SRC_DIR}
-    )
-    find_library(
-      ENT_LUA_LIBRARY
-      NAMES lua5.4 lua54 lua
-    )
-    if(ENT_LUA_INCLUDE_DIR AND ENT_LUA_LIBRARY)
-      include_directories(${ENT_LUA_INCLUDE_DIR})
-      set(ENT_LUA_LIBRARY "${ENT_LUA_LIBRARY}" CACHE FILEPATH "Lua shared library" FORCE)
+    # Use the same discovery contract as the installed ent package. Accept
+    # legacy explicit cache paths when the canonical paths are not set.
+    if(NOT EntLua_INCLUDE_DIR AND ENT_LUA_INCLUDE_DIR)
+      set(EntLua_INCLUDE_DIR "${ENT_LUA_INCLUDE_DIR}" CACHE PATH "Lua include directory" FORCE)
+    endif()
+    if(NOT EntLua_LIBRARY AND ENT_LUA_LIBRARY)
+      set(EntLua_LIBRARY "${ENT_LUA_LIBRARY}" CACHE FILEPATH "Lua shared library" FORCE)
+    endif()
+    list(PREPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../cmake")
+    find_package(EntLua QUIET MODULE)
+    list(POP_FRONT CMAKE_MODULE_PATH)
+    if(EntLua_FOUND)
+      set(ENT_LUA_DEP_TARGET EntLua::Lua CACHE INTERNAL "Lua shared dependency target" FORCE)
     else()
-      message(WARNING "Lua shared library not found; disabling Lua backend.")
+      message(WARNING "Compatible Lua 5.4 shared library and headers not found; disabling Lua backend.")
       set(ENT_ENABLE_LUA OFF)
     endif()
   endif()
@@ -445,14 +444,6 @@ if(ENT_PGSQL_FOUND AND NOT TARGET PostgreSQL::PostgreSQL)
   )
 endif()
 
-if(ENT_ENABLE_LUA AND ENT_LUA_LINK_MODE STREQUAL "shared" AND ENT_LUA_LIBRARY)
-  add_library(EntLua::Lua UNKNOWN IMPORTED)
-  set_target_properties(EntLua::Lua PROPERTIES
-    IMPORTED_LOCATION "${ENT_LUA_LIBRARY}"
-    INTERFACE_INCLUDE_DIRECTORIES "${ENT_LUA_INCLUDE_DIR}"
-  )
-  set(ENT_LUA_DEP_TARGET EntLua::Lua CACHE INTERNAL "Lua shared dependency target" FORCE)
-endif()
 ent_export_dependency_settings()
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/../inc)
 include_directories(${ENT_MSG_GENERATED_DIR})
@@ -491,6 +482,11 @@ function(ent_add_object_library target export_definition)
       ${export_definition}
   )
   ent_target_db_settings(${target} PRIVATE PRIVATE)
+  if(ENT_LUA_TARGET)
+    target_link_libraries(${target} PRIVATE ${ENT_LUA_TARGET})
+  elseif(ENT_LUA_DEP_TARGET)
+    target_link_libraries(${target} PRIVATE ${ENT_LUA_DEP_TARGET})
+  endif()
   if(ENT_ENABLE_WARNINGS)
     if(MSVC)
       target_compile_options(${target} PRIVATE /W4)
@@ -537,10 +533,12 @@ function(ent_link_backend_deps target visibility)
   endif()
 
   if(ENT_ENABLE_LUA)
+    # Static targets propagate private link dependencies through LINK_ONLY.
+    # Neither ent product's public headers require Lua's compile settings.
     if(ENT_LUA_TARGET)
-      target_link_libraries(${target} ${visibility} ${ENT_LUA_TARGET})
+      target_link_libraries(${target} PRIVATE ${ENT_LUA_TARGET})
     elseif(ENT_LUA_DEP_TARGET)
-      target_link_libraries(${target} ${visibility} ${ENT_LUA_DEP_TARGET})
+      target_link_libraries(${target} PRIVATE ${ENT_LUA_DEP_TARGET})
     endif()
   endif()
 endfunction()
@@ -574,6 +572,12 @@ if(ENT_BUILD_SHARED)
   )
 
   ent_link_backend_deps(${LIB_NAME_SHARE} PRIVATE)
+  if(ENT_LUA_DEP_TARGET)
+    # A consumer of an installed ent shared library must be able to link
+    # against its external Lua dependency even outside the system lib dirs.
+    # Lua headers and compile definitions are not part of the ent public API.
+    target_link_libraries(${LIB_NAME_SHARE} INTERFACE "$<LINK_ONLY:${ENT_LUA_DEP_TARGET}>")
+  endif()
 
   if(MSVC)
     set(ENT_DELAYLOAD_DLLS)

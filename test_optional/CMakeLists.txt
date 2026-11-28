@@ -12,7 +12,7 @@ target_include_directories(
         ${CMAKE_CURRENT_SOURCE_DIR}/../comm
 )
 
-target_link_libraries(test_ent_optional_backends PRIVATE ent_s)
+target_link_libraries(test_ent_optional_backends PRIVATE ${ENT_TEST_PUBLIC_TARGET})
 
 add_test(NAME test_ent_optional_backends COMMAND test_ent_optional_backends)
 
@@ -28,7 +28,7 @@ target_include_directories(
         ${CMAKE_CURRENT_SOURCE_DIR}/../comm
 )
 
-target_link_libraries(test_ent_shm_security PRIVATE ent_s)
+target_link_libraries(test_ent_shm_security PRIVATE ${ENT_TEST_PUBLIC_TARGET})
 
 add_test(NAME test_ent_shm_security COMMAND test_ent_shm_security)
 
@@ -45,7 +45,7 @@ if(ENT_SQLITE_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/../comm
     )
 
-    target_link_libraries(test_ent_db_reinit_failure PRIVATE ent_s)
+    target_link_libraries(test_ent_db_reinit_failure PRIVATE ${ENT_TEST_PUBLIC_TARGET})
     add_test(NAME test_ent_db_reinit_failure COMMAND test_ent_db_reinit_failure)
 endif()
 
@@ -62,7 +62,7 @@ if(ENT_ENABLE_LUA)
             ${CMAKE_CURRENT_SOURCE_DIR}/../comm
     )
 
-    target_link_libraries(test_ent_script_return_compat PRIVATE ent_s)
+    target_link_libraries(test_ent_script_return_compat PRIVATE ${ENT_TEST_PUBLIC_TARGET})
     add_test(NAME test_ent_script_return_compat COMMAND test_ent_script_return_compat)
 endif()
 
