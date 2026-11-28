@@ -701,25 +701,31 @@ MSG_ID_T iENT_LogClose(void)
 
 MSG_ID_T ENT_LogCtxInit(ENT_LOG_CTX* pCtx)
 {
+    MSG_ID_T sts = ENT_SYS_NORMAL;
     struct ENT_LOG_CTX_TAG* ctx = NULL;
 
+    /* Decide service state and register under the same lock as service close. */
+    iENT_LogGlobalLock();
     if(sLogMutexInit == false)
     {
         fprintf(stderr, "Func [%s] Line [%d],Uninitialized,please call ENT_LogInit.\n", "ENT_LogCtxInit", __LINE__);
-        return ENT_LOG_NOT_INITIALIZED;
+        sts = ENT_LOG_NOT_INITIALIZED;
+        goto END_OF_ROUTINE;
     }
 
     if(pCtx == NULL)
     {
         fprintf(stderr, "Func [%s] Line [%d],arguments is invalid.\n", "ENT_LogCtxInit", __LINE__);
-        return ENT_LOG_BAD_ARGUMENT;
+        sts = ENT_LOG_BAD_ARGUMENT;
+        goto END_OF_ROUTINE;
     }
 
     ctx = (struct ENT_LOG_CTX_TAG*)malloc(sizeof(*ctx));
     if(ctx == NULL)
     {
         fprintf(stderr, "Func [%s] Line [%d],malloc failed.\n", "ENT_LogCtxInit", __LINE__);
-        return ENT_LOG_ALLOC_FAILED;
+        sts = ENT_LOG_ALLOC_FAILED;
+        goto END_OF_ROUTINE;
     }
 
     ctx->tag = ENTLOG_CTX_TAG;
@@ -731,28 +737,21 @@ MSG_ID_T ENT_LogCtxInit(ENT_LOG_CTX* pCtx)
     if(pthread_cond_init(&ctx->closeCv, NULL) != 0)
     {
         free(ctx);
-        return ENT_LOG_THREAD_FAILED;
+        sts = ENT_LOG_THREAD_FAILED;
+        goto END_OF_ROUTINE;
     }
 #endif
     ctx->state = ENT_LOG_HANDLE_ACTIVE_E;
     ctx->activeCalls = 0;
     ctx->initInProgress = false;
-    ctx->registryNext = NULL;
-#ifdef _WIN32
-    iENT_LogGlobalLock();
-#else
-    pthread_mutex_lock(&sLogMutex);
-#endif
     ctx->registryNext = sLogCtxHead;
     sLogCtxHead = ctx;
     sLogCtxNum++;
-#ifdef _WIN32
-    iENT_LogGlobalUnlock();
-#else
-    pthread_mutex_unlock(&sLogMutex);
-#endif
     *pCtx = ctx;
-    return ENT_SYS_NORMAL;
+
+END_OF_ROUTINE:
+    iENT_LogGlobalUnlock();
+    return sts;
 }
 
 MSG_ID_T ENT_LogCtxClose(ENT_LOG_CTX ctx)
@@ -1240,17 +1239,15 @@ MSG_ID_T iENT_LogInitHandle(ENT_LOG* pLogHandle, const char* moduleName, const c
         *pLogHandle = NULL;
     }
 
+    /* Service state and handle registration use the same lock. */
+    iENT_LogGlobalLock();
     if(sLogMutexInit == false)
     {
         fprintf(stderr, "Func [%s] Line [%d],Uninitialized,please call ENT_LogInit.\n", "iENT_LogInitHandle", __LINE__);
-        return ENT_LOG_NOT_INITIALIZED;
+        sts = ENT_LOG_NOT_INITIALIZED;
+        goto END_OF_ROUTINE;
     }
 
-#ifdef _WIN32
-    iENT_LogGlobalLock();
-#else
-    pthread_mutex_lock(&sLogMutex);
-#endif
     if(pLogHandle == NULL)
     {
         existing = iENT_LogDefaultCtx();
@@ -1297,11 +1294,7 @@ MSG_ID_T iENT_LogInitHandle(ENT_LOG* pLogHandle, const char* moduleName, const c
     sLogNum++;
 
 END_OF_ROUTINE:
-#ifdef _WIN32
     iENT_LogGlobalUnlock();
-#else
-    pthread_mutex_unlock(&sLogMutex);
-#endif
     return sts;
 }
 
