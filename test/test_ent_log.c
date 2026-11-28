@@ -3406,6 +3406,227 @@ static int test_ctx_completed_io_error_releases_context(void)
     return failed;
 }
 
+typedef enum
+{
+    TEST_CLOSE_CONTEXT,
+    TEST_CLOSE_CONTEXT_HANDLE,
+    TEST_CLOSE_EXPLICIT,
+    TEST_CLOSE_DEFAULT
+} TEST_PATH_CLOSE;
+
+/* Used only to dispose of fixture slots after a completed close. Never
+ * call the raw API again with a slot from a terminal return. */
+static bool test_close_completed(MSG_ID_T status)
+{
+    return status == ENT_SYS_NORMAL || status == ENT_LOG_IO_FAILED ||
+           status == ENT_LOG_PATH_FAILED;
+}
+
+static int test_buffered_path_close(TEST_PATH_CLOSE target, const char* name)
+{
+    ENT_LOG_CTX ctx = NULL;
+    ENT_LOG handle = NULL;
+    bool buffering = true;
+    bool serviceOpen = false;
+    bool handleOpen = false;
+    bool contextOwned = target == TEST_CLOSE_CONTEXT || target == TEST_CLOSE_CONTEXT_HANDLE;
+    bool defaultHandle = target == TEST_CLOSE_DEFAULT;
+    int failed = 0;
+    MSG_ID_T status;
+    char dir[256];
+    char path[512];
+
+    printf("Close case: %s\n", name);
+    fflush(stdout);
+    if(make_temp_dir(dir, sizeof(dir)) != 0)
+    {
+        return 1;
+    }
+    format_log_file_path(path, sizeof(path), dir, "ClosePath");
+    if(ENT_LogInit() != ENT_SYS_NORMAL)
+    {
+        failed = 1;
+        goto cleanup;
+    }
+    serviceOpen = true;
+    if(contextOwned)
+    {
+        if(ENT_LogCtxInit(&ctx) != ENT_SYS_NORMAL)
+        {
+            failed = 1;
+            goto cleanup;
+        }
+        status = ENT_LogCtxInitHandle(ctx, &handle, "ClosePath", dir);
+    }
+    else
+    {
+        status = ENT_LogInitHandle(defaultHandle ? NULL : &handle, "ClosePath", dir);
+    }
+    if(status != ENT_SYS_NORMAL)
+    {
+        failed = 1;
+        goto cleanup;
+    }
+    handleOpen = true;
+
+    /* Open a real ordinary stream, then request the existing path again.
+     * The next buffered write attempts a normal rollover of that stream. */
+    status = contextOwned ? ENT_LogCtxWarn(ctx, handle, "ordinary before path error\n") :
+                            ENT_LogWarn(handle, "ordinary before path error\n");
+    if(status != ENT_SYS_NORMAL)
+    {
+        failed = 1;
+        goto cleanup;
+    }
+    status = contextOwned ? ENT_LogCtxSetOption(ctx, handle, ENT_LOG_PATH_E, dir) :
+                            ENT_LogSetOption(handle, ENT_LOG_PATH_E, dir);
+    if(status != ENT_SYS_NORMAL)
+    {
+        failed = 1;
+        goto cleanup;
+    }
+
+    /* Existing ordinary I/O substitute. Set before starting the worker;
+     * restore only after its successful join at terminal close. */
+    sFailRollCheck = true;
+    status = contextOwned ? ENT_LogCtxSetOption(ctx, handle, ENT_LOG_BUFFER_E, &buffering) :
+                            ENT_LogSetOption(handle, ENT_LOG_BUFFER_E, &buffering);
+    if(status != ENT_SYS_NORMAL)
+    {
+        failed = 1;
+        goto cleanup;
+    }
+    status = contextOwned ? ENT_LogCtxWarn(ctx, handle, "ordinary buffered path record\n") :
+                            ENT_LogWarn(handle, "ordinary buffered path record\n");
+    if(expect_true(status == ENT_SYS_NORMAL, "buffered path record must be accepted"))
+    {
+        failed = 1;
+        goto cleanup;
+    }
+
+    if(target == TEST_CLOSE_CONTEXT)
+    {
+        status = iExample_LogCtxClose(&ctx);
+    }
+    else if(target == TEST_CLOSE_CONTEXT_HANDLE)
+    {
+        status = ENT_LogCtxCloseHandle(ctx, handle);
+    }
+    else
+    {
+        status = ENT_LogCloseHandle(handle);
+    }
+    if(!test_close_completed(status))
+    {
+        fprintf(stderr, "unexpected nonterminal close status %d in %s\n", (int)status, name);
+        /* Do not reset the worker hook or retry an unknown close disposition. */
+        return -1;
+    }
+    handle = NULL;
+    handleOpen = false;
+    sFailRollCheck = false;
+    failed += expect_true(status == ENT_LOG_PATH_FAILED,
+                          "completed close must retain the buffered path error");
+    if(target == TEST_CLOSE_CONTEXT)
+    {
+        ENT_LOG_CTX empty = NULL;
+        bool cleared = memcmp(&ctx, &empty, sizeof(ctx)) == 0;
+        /* The status already proves release, even with an old example
+         * helper that failed to clear its owner slot. Discard that slot
+         * without evaluating the old pointer or passing it back to the
+         * library. Compare the slot representation of NULL on our ABIs. */
+        ctx = NULL;
+        failed += expect_true(cleared, "terminal PATH_FAILED must clear the context owner slot");
+        if(cleared)
+        {
+            failed += expect_true(iExample_LogCtxClose(&ctx) == ENT_SYS_NORMAL && ctx == NULL,
+                                  "a cleared owner slot may be closed again");
+        }
+    }
+    failed += expect_true(file_contains(path, "ordinary before path error") &&
+                          file_contains(path, "ordinary buffered path record"),
+                          "accepted ordinary records must reach the previous stream");
+
+    if(target == TEST_CLOSE_CONTEXT_HANDLE)
+    {
+        status = ENT_LogCtxInitHandle(ctx, &handle, "Replacement", dir);
+        if(expect_true(status == ENT_SYS_NORMAL && handle != NULL,
+                       "terminal handle close must leave the context free to create another handle"))
+        {
+            failed = 1;
+            goto cleanup;
+        }
+        handleOpen = true;
+    }
+    else if(defaultHandle)
+    {
+        status = ENT_LogInitHandle(NULL, "Replacement", dir);
+        if(expect_true(status == ENT_SYS_NORMAL,
+                       "terminal default close must permit default reinitialization"))
+        {
+            failed = 1;
+            goto cleanup;
+        }
+        handleOpen = true;
+    }
+
+cleanup:
+    /* Only live, fixture-owned objects reach this cleanup. */
+    if(ctx != NULL)
+    {
+        status = ENT_LogCtxClose(ctx);
+        if(!test_close_completed(status))
+        {
+            return -1;
+        }
+        ctx = NULL;
+        handle = NULL;
+        handleOpen = false;
+        failed += expect_true(status == ENT_SYS_NORMAL, "close remaining context normally");
+    }
+    else if(handleOpen)
+    {
+        status = ENT_LogCloseHandle(handle);
+        if(!test_close_completed(status))
+        {
+            return -1;
+        }
+        handle = NULL;
+        handleOpen = false;
+        failed += expect_true(status == ENT_SYS_NORMAL, "close remaining handle normally");
+    }
+    sFailRollCheck = false;
+    if(serviceOpen && expect_true(ENT_LogClose() == ENT_SYS_NORMAL,
+                                  "terminal close must release service ownership"))
+    {
+        return -1;
+    }
+    remove_dir_contents(dir);
+    if(!failed)
+    {
+        printf("PASS %s: PATH_FAILED, correct owner disposition, service closed\n", name);
+    }
+    return failed;
+}
+
+static int test_log_path_close_contract(void)
+{
+    int failed = 0;
+    const char* names[] = {"context-owner", "context-handle", "explicit-handle", "default-handle"};
+    int i;
+
+    for(i = 0; i < 4; ++i)
+    {
+        int result = test_buffered_path_close((TEST_PATH_CLOSE)i, names[i]);
+        if(result < 0)
+        {
+            return -1;
+        }
+        failed += result;
+    }
+    return failed;
+}
+
 static int test_ctx_retryable_close_preserves_owner_slot(void)
 {
     ENT_LOG_CTX ctx = NULL;
@@ -3633,9 +3854,24 @@ DONE:
     return failed;
 }
 
-int main(void)
+int main(int argc, char** argv)
 {
     int failures = 0;
+
+    if(argc == 2 && strcmp(argv[1], "--path-close-contract") == 0)
+    {
+        return test_log_path_close_contract() ? EXIT_FAILURE : EXIT_SUCCESS;
+    }
+    if(argc != 1)
+    {
+        return EXIT_FAILURE;
+    }
+    /* Do not run further fixtures after an unexpected close disposition. */
+    failures = test_log_path_close_contract();
+    if(failures < 0)
+    {
+        return EXIT_FAILURE;
+    }
 
     failures += test_log_rejects_uninitialized_calls();
     failures += test_ctx_completed_io_error_releases_context();

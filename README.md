@@ -594,6 +594,8 @@ SQLite 参数化单语句写入的完成回调与普通 raw 写入的受影响�
 - 将 foreign handle、非 context 显式句柄或默认句柄 `NULL` 传给 context API，会返回 `ENT_LOG_BAD_HANDLE`
 - 默认句柄和 `ENT_LogInitHandle()` 创建的非 context 显式句柄，应使用非 context 的 `ENT_Log*()` API
 - `ENT_LogCtxClose(ctx)` 会在释放 context 前自动关闭仍然 live 的 context-owned handle
+- 三个句柄/context close 入口返回 `ENT_SYS_NORMAL`、`ENT_LOG_PATH_FAILED` 或 `ENT_LOG_IO_FAILED` 时，对应对象已完成关闭；owner 应清空槽位并报告原错误
+- `ENT_LogCtxCloseHandle()` 只关闭句柄，context 可以创建新句柄；`ENT_LOG_THREAD_FAILED` 则保留未完成的关闭供 owner 重试。见 [返回契约](docs/log-return-codes.md#close-disposition) 和 [示例 helper](example/log_ctx_close.h)
 
 #### closing 状态下的拒绝行为
 

@@ -62,6 +62,7 @@ extern "C" {
 
 ENT_PUBLIC MSG_ID_T  ENT_LogInit(void);
 
+/* Service close requires no live handles or explicit contexts. */
 ENT_PUBLIC MSG_ID_T  ENT_LogClose(void);
 
 /* Output-only slot: cleared on failure; close any live handle before reusing it. */
@@ -78,10 +79,11 @@ ENT_PUBLIC MSG_ID_T  ENT_LogInitHandle(ENT_LOG* pLogHandle,const char* moduleNam
 ENT_PUBLIC MSG_ID_T  ENT_LogCtxInit(ENT_LOG_CTX* pCtx);
 
 /* Close drains entered ctx calls; callers must prevent new calls once close begins.
- * I/O errors may be returned after the context has been released; do not retry
- * ENT_LOG_IO_FAILED. ENT_LOG_THREAD_FAILED retains a context for retry.
- * ENT_LOG_IN_USE means another close owns teardown: synchronize the owner before
- * touching/retrying the context. ENT_LOG_BAD_HANDLE is not a retry instruction.
+ * ENT_SYS_NORMAL, ENT_LOG_PATH_FAILED and ENT_LOG_IO_FAILED mean the context
+ * and its owned handle have completed release. Clear owner slots and discard
+ * aliases, even when reporting an error. ENT_LOG_THREAD_FAILED retains the
+ * context for a later close retry. ENT_LOG_IN_USE requires synchronization
+ * with the closing owner; BAD_HANDLE / NOT_INITIALIZED require diagnosis.
  * See example/log_ctx_close.h for an owner-side pointer-clearing helper. */
 ENT_PUBLIC MSG_ID_T  ENT_LogCtxClose(ENT_LOG_CTX ctx);
 
@@ -90,6 +92,10 @@ ENT_PUBLIC MSG_ID_T  ENT_LogCtxInitHandle(ENT_LOG_CTX ctx,ENT_LOG* pLogHandle,co
 
 ENT_PUBLIC MSG_ID_T  ENT_LogCtxSetOption(ENT_LOG_CTX ctx,ENT_LOG logHandle,ENT_LOG_OPTIONS_E option,const void* arg);
 
+/* The terminal close statuses above release only the owned log handle.
+ * Discard its aliases; the context remains valid for a new handle.
+ * THREAD_FAILED retains the handle for close retry; diagnose other errors
+ * as for ENT_LogCtxClose. */
 ENT_PUBLIC MSG_ID_T  ENT_LogCtxCloseHandle(ENT_LOG_CTX ctx,ENT_LOG logHandle);
 
 ENT_PUBLIC MSG_ID_T  ENT_LogCtxRaw(ENT_LOG_CTX ctx,ENT_LOG logHandle,const char* format,...);
@@ -120,6 +126,10 @@ ENT_PUBLIC MSG_ID_T  ENT_LogSetOption(ENT_LOG logHandle,ENT_LOG_OPTIONS_E option
 ENT_PUBLIC MSG_ID_T  ENT_LogGetBufferStats(ENT_LOG logHandle,ENT_LOG_BUFFER_STATS_T* stats);
 ENT_PUBLIC MSG_ID_T  ENT_LogCtxGetBufferStats(ENT_LOG_CTX ctx,ENT_LOG logHandle,ENT_LOG_BUFFER_STATS_T* stats);
 
+/* NORMAL, PATH_FAILED and IO_FAILED complete handle close; discard its
+ * owner slot and aliases. NULL closes the default slot, which can be
+ * initialized again. THREAD_FAILED retains the handle for close retry;
+ * synchronize IN_USE and diagnose BAD_HANDLE / NOT_INITIALIZED. */
 ENT_PUBLIC MSG_ID_T  ENT_LogCloseHandle(ENT_LOG logHandle);
 
 /*

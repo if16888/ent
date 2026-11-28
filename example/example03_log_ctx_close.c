@@ -27,6 +27,10 @@ int main(void)
     {
         fprintf(stderr, "Log I/O failed; context is released and must not be retried.\n");
     }
+    else if(closeStatus == ENT_LOG_PATH_FAILED)
+    {
+        fprintf(stderr, "Log rollover path failed; context is released and must not be retried.\n");
+    }
     if(ctx != NULL)
     {
         fprintf(stderr, "Context retained after status %d; diagnose before retrying.\n", (int)closeStatus);

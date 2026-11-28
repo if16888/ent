@@ -33,15 +33,15 @@ limit, and cumulative rejected-message count.
 | `ENT_LogInit()` | `ENT_SYS_NORMAL` | `ENT_LOG_NON_FATAL` when already initialized | N/A | N/A | N/A | N/A | N/A | N/A | N/A | N/A | N/A |
 | `ENT_LogClose()` | `ENT_SYS_NORMAL` | N/A | N/A | `ENT_LOG_NOT_INITIALIZED` | N/A | `ENT_LOG_IN_USE` when live handles or explicit contexts still exist | N/A | N/A | N/A | N/A | N/A |
 | `ENT_LogInitHandle()` | `ENT_SYS_NORMAL` | `ENT_LOG_NON_FATAL` when the default handle is already open | `ENT_LOG_BAD_ARGUMENT` for missing input or invalid option state | `ENT_LOG_NOT_INITIALIZED` | N/A | N/A | `ENT_LOG_ALLOC_FAILED` | `ENT_LOG_PATH_FAILED` | N/A | N/A | N/A |
-| `ENT_LogCloseHandle()` | `ENT_SYS_NORMAL` | N/A | N/A | `ENT_LOG_NOT_INITIALIZED` | `ENT_LOG_BAD_HANDLE` for invalid or already closed handles | `ENT_LOG_IN_USE` for an already-closing handle | N/A | N/A | N/A | `ENT_LOG_THREAD_FAILED` if buffer thread join fails | `ENT_LOG_IO_FAILED` for file close/flush failures |
+| `ENT_LogCloseHandle()` | `ENT_SYS_NORMAL` | N/A | N/A | `ENT_LOG_NOT_INITIALIZED` | `ENT_LOG_BAD_HANDLE` when handle validation fails or `NULL` selects an unopened default slot | `ENT_LOG_IN_USE` for an already-closing handle | N/A | `ENT_LOG_PATH_FAILED` from buffered rollover (close completed) | N/A | `ENT_LOG_THREAD_FAILED` if worker teardown fails (close incomplete) | `ENT_LOG_IO_FAILED` from write/flush/file close (close completed) |
 | `ENT_LogSetOption()` | `ENT_SYS_NORMAL` | N/A | `ENT_LOG_BAD_ARGUMENT` for bad arguments or invalid option values | `ENT_LOG_NOT_INITIALIZED` | `ENT_LOG_BAD_HANDLE` for invalid handles | `ENT_LOG_IN_USE` when the handle is not `ACTIVE` | `ENT_LOG_ALLOC_FAILED` when option processing allocates memory and that allocation fails | `ENT_LOG_PATH_FAILED` when path validation or creation fails | N/A | `ENT_LOG_THREAD_FAILED` when enabling the buffer thread fails | `ENT_LOG_IO_FAILED` for file option IO failures |
 | `ENT_LogRaw()` | `ENT_SYS_NORMAL` | N/A | `ENT_LOG_BAD_ARGUMENT` for malformed format input | `ENT_LOG_NOT_INITIALIZED` | `ENT_LOG_BAD_HANDLE` for invalid handles | `ENT_LOG_IN_USE` when the handle is closing | `ENT_LOG_ALLOC_FAILED` when format expansion allocates memory and fails | N/A | `ENT_LOG_FORMAT_FAILED` for format expansion failures | N/A | `ENT_LOG_IO_FAILED` for write/flush failures |
 | `ENT_LogFatal()` / `ENT_LogError()` / `ENT_LogWarn()` / `ENT_LogPrint()` / `ENT_LogDebug()` | `ENT_SYS_NORMAL` | `ENT_LOG_NON_FATAL` when filtered by log level | `ENT_LOG_BAD_ARGUMENT` for malformed format input | `ENT_LOG_NOT_INITIALIZED` | `ENT_LOG_BAD_HANDLE` for invalid handles | `ENT_LOG_IN_USE` when the handle is closing | `ENT_LOG_ALLOC_FAILED` when format expansion or line buffering fails | N/A | `ENT_LOG_FORMAT_FAILED` for prefix or message format failures | N/A | `ENT_LOG_IO_FAILED` for write/flush failures |
 | `ENT_LogCtxInit()` | `ENT_SYS_NORMAL` | N/A | `ENT_LOG_BAD_ARGUMENT` for missing context pointer | `ENT_LOG_NOT_INITIALIZED` | N/A | N/A | `ENT_LOG_ALLOC_FAILED` | `ENT_LOG_PATH_FAILED` | N/A | N/A | N/A |
-| `ENT_LogCtxClose()` | `ENT_SYS_NORMAL` | N/A | N/A | `ENT_LOG_NOT_INITIALIZED` | `ENT_LOG_BAD_HANDLE` for invalid context | `ENT_LOG_IN_USE` when the owned handle is closing | N/A | N/A | N/A | `ENT_LOG_THREAD_FAILED` if the owned buffer thread cannot stop cleanly | `ENT_LOG_IO_FAILED` for file close/flush failures |
+| `ENT_LogCtxClose()` | `ENT_SYS_NORMAL` | N/A | N/A | `ENT_LOG_NOT_INITIALIZED` | `ENT_LOG_BAD_HANDLE` for failed context validation | `ENT_LOG_IN_USE` when another call is closing the context or its owned handle | N/A | `ENT_LOG_PATH_FAILED` from buffered rollover (close completed) | N/A | `ENT_LOG_THREAD_FAILED` if worker teardown fails (close incomplete) | `ENT_LOG_IO_FAILED` from write/flush/file close (close completed) |
 | `ENT_LogCtxInitHandle()` | `ENT_SYS_NORMAL` | Propagates `ENT_LOG_NON_FATAL` from `ENT_LogInitHandle()` | `ENT_LOG_BAD_ARGUMENT` for missing arguments | `ENT_LOG_NOT_INITIALIZED` | `ENT_LOG_BAD_HANDLE` for invalid context or duplicate context handle | N/A | `ENT_LOG_ALLOC_FAILED` | `ENT_LOG_PATH_FAILED` | N/A | N/A | N/A |
 | `ENT_LogCtxSetOption()` | `ENT_SYS_NORMAL` | N/A | `ENT_LOG_BAD_ARGUMENT` for missing arguments | `ENT_LOG_NOT_INITIALIZED` | `ENT_LOG_BAD_HANDLE` for invalid context/handle relationship | `ENT_LOG_IN_USE` when the handle is not `ACTIVE` | `ENT_LOG_ALLOC_FAILED` | `ENT_LOG_PATH_FAILED` | N/A | `ENT_LOG_THREAD_FAILED` | `ENT_LOG_IO_FAILED` |
-| `ENT_LogCtxCloseHandle()` | `ENT_SYS_NORMAL` | N/A | N/A | `ENT_LOG_NOT_INITIALIZED` | `ENT_LOG_BAD_HANDLE` for invalid context/handle relationship | `ENT_LOG_IN_USE` when the handle is already closing | N/A | N/A | N/A | `ENT_LOG_THREAD_FAILED` | `ENT_LOG_IO_FAILED` |
+| `ENT_LogCtxCloseHandle()` | `ENT_SYS_NORMAL` | N/A | N/A | `ENT_LOG_NOT_INITIALIZED` | `ENT_LOG_BAD_HANDLE` for invalid context/handle relationship | `ENT_LOG_IN_USE` when the handle is already closing | N/A | `ENT_LOG_PATH_FAILED` from buffered rollover (close completed) | N/A | `ENT_LOG_THREAD_FAILED` if worker teardown fails (close incomplete) | `ENT_LOG_IO_FAILED` from write/flush/file close (close completed) |
 | `ENT_LogCtxRaw()` / level-specific `ENT_LogCtx*()` | `ENT_SYS_NORMAL` | `ENT_LOG_NON_FATAL` when filtered by log level | `ENT_LOG_BAD_ARGUMENT` for malformed format input | `ENT_LOG_NOT_INITIALIZED` | `ENT_LOG_BAD_HANDLE` for invalid context/handle relationship | `ENT_LOG_IN_USE` when the handle is closing | `ENT_LOG_ALLOC_FAILED` when format expansion or line buffering fails | N/A | `ENT_LOG_FORMAT_FAILED` for format/prefix failures | N/A | `ENT_LOG_IO_FAILED` for write/flush failures |
 
 `ENT_LogGetBufferStats()` returns `ENT_LOG_BAD_ARGUMENT` for a NULL output
@@ -65,9 +65,34 @@ context with `ENT_LOG_BAD_HANDLE`.
 - `ENT_LogCtxClose(ctx)` closes the context and automatically closes its live context-owned handle before releasing the context.
 - `ENT_LogCtxClose(ctx)` waits for context calls that already entered the lifecycle guard. The owner must prevent new context calls once close begins; stale raw context copies have no callable contract.
 - A buffer-thread teardown failure retains the handle in `CLOSING` for retry.
-  File I/O errors may be reported after the handle has already been released.
-  `ENT_LogCtxClose` also releases the context after such a completed I/O failure;
-  do not retry `ENT_LOG_IO_FAILED` on the old context pointer.
+  A completed close may still report a buffered path/rollover or I/O error;
+  the return value must not be used alone as a generic retry signal.
+
+## Close disposition
+
+For the three handle/context close entry points, `ENT_SYS_NORMAL`,
+`ENT_LOG_PATH_FAILED`, and `ENT_LOG_IO_FAILED` mean cleanup completed.
+The error remains a diagnostic: the buffered writer records its first
+asynchronous error, and a final file-close I/O failure takes precedence.
+A rollover path error can mean a record was written to the previous stream;
+it does not by itself prove that the record was lost.
+
+| API | Object released on a terminal result | Owner action |
+|---|---|---|
+| `ENT_LogCtxClose(ctx)` | Context and its owned handle | Clear both owner slots and discard aliases. |
+| `ENT_LogCtxCloseHandle(ctx, handle)` | Owned handle only | Clear the handle slot; the context may create a new handle. |
+| `ENT_LogCloseHandle(handle)` | Explicit handle, or default slot when passed `NULL` | Clear the explicit slot and discard aliases; the default slot may be initialized again. |
+
+`ENT_LOG_THREAD_FAILED` leaves teardown incomplete and retains the object for
+a later owner close retry after resolving the worker failure. `ENT_LOG_IN_USE`
+requires synchronization with the closing owner. `ENT_LOG_BAD_HANDLE` and
+`ENT_LOG_NOT_INITIALIZED` require ownership or service-state diagnosis;
+none of these is evidence of completed release. These rules apply to these
+close APIs, not to the same error codes returned by initialization or writes.
+Raw aliases to released objects have no callable contract.
+Service-level `ENT_LogClose()` only closes the service once all live handles
+and explicit contexts are gone; it does not return their buffered path/I/O
+diagnostics.
 
 ## Lifecycle Summary
 
@@ -85,18 +110,19 @@ context with `ENT_LOG_BAD_HANDLE`.
 
 Do not treat every negative close result as retryable. First stop new users and
 retain exclusive ownership of the context. Callers of the raw by-value API must
-clear their owner variable on `ENT_SYS_NORMAL` **or** `ENT_LOG_IO_FAILED`, because
-both complete context reclamation. Incomplete worker shutdown returns
-`ENT_LOG_THREAD_FAILED` and keeps the context valid for a later retry. `IN_USE`
-requires synchronization with the thread owning close; `BAD_HANDLE` requires
-ownership diagnosis. Neither is a reason for a blind retry loop.
+clear their owner variable on `ENT_SYS_NORMAL`, `ENT_LOG_PATH_FAILED`, or
+`ENT_LOG_IO_FAILED`, because all three complete context reclamation.
+Incomplete worker shutdown returns `ENT_LOG_THREAD_FAILED` and keeps the
+context for a later close retry. `IN_USE` requires synchronization with the
+thread owning close; `BAD_HANDLE` and `NOT_INITIALIZED` require diagnosis.
+Do not retry an unknown or already released object.
 
 The compiled [owner helper](../example/log_ctx_close.h) wraps the existing API:
 
 ```c
 status = iExample_LogCtxClose(&ctx);
-if(status == ENT_LOG_IO_FAILED) {
-    /* Report possible log data loss. ctx is NULL; never retry the old pointer. */
+if(status == ENT_LOG_IO_FAILED || status == ENT_LOG_PATH_FAILED) {
+    /* Report the error. ctx is NULL; never retry the released object. */
 } else if(status == ENT_LOG_THREAD_FAILED) {
     /* ctx is retained. Resolve the worker failure before a later retry. */
 }
@@ -107,8 +133,9 @@ cleared slot is harmless; this does not make saved raw aliases callable. Discard
 the context-owned log handle and all context aliases after completed close.
 [example03_log_ctx_close.c](../example/example03_log_ctx_close.c) is built and run
 as a smoke test when examples/testing are enabled. The log regression suite uses
-the same helper for both terminal I/O failure and injected retryable worker-stop
-failure, and checks service ownership is fully released only after completion.
+the same helper for terminal I/O/path errors and injected retryable worker-stop
+failure. It also verifies that handle-only close permits a replacement handle
+and that service ownership is fully released only after completion.
 
 For the reusable owner procedure and its module-specific limits, see
 [close ownership](architecture/handle-lifecycle.md#可复用的关闭所有权模式).

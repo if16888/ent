@@ -110,9 +110,10 @@
 | 接口 | 判断释放状态的方法 | owner 的处理 |
 | --- | --- | --- |
 | `ENT_Close(&handle)` | 调用后的 `handle` 是否为 `NULL`，不能只看返回码 | 为空时废弃别名；非空时按具体错误处理，不自动重试 |
-| `ENT_LogCtxClose(ctx)` | 按日志专属契约：`ENT_SYS_NORMAL` / `ENT_LOG_IO_FAILED` 已释放；`ENT_LOG_THREAD_FAILED` 保留上下文 | 完成态必须手动清空 owner；未完成态保留上下文；其他错误先诊断 |
+| `ENT_LogCtxClose(ctx)` | `ENT_SYS_NORMAL` / `ENT_LOG_PATH_FAILED` / `ENT_LOG_IO_FAILED` 已完成释放；`ENT_LOG_THREAD_FAILED` 保留上下文 | 完成态清空上下文和所属句柄 owner；未完成态保留上下文待关闭；其他错误先诊断 |
+| `ENT_LogCloseHandle(handle)`、`ENT_LogCtxCloseHandle(ctx, handle)` | 同一终态返回码只代表句柄已关闭，context 本身仍有效 | 清空句柄 owner；原 context 可创建新句柄，默认槽可重新初始化 |
 
-日志的 [owner helper](../../example/log_ctx_close.h) 仅封装第二行的契约。
+日志的 [owner helper](../../example/log_ctx_close.h) 仅封装 `ENT_LogCtxClose` 的契约。
 它对已清空槽位的重复调用安全，不使底层 raw close 幂等，也不使其他线程保存的别名安全。
 不要将它的返回码判断直接套用到 DB、timer、thread pool 等资源；新增适配必须先核对该模块的关闭契约与失败路径。
 当前不引入通用公共关闭函数，也不改变 API / ABI。

@@ -41,7 +41,7 @@ safe after `ENT_LogCtxClose()`.
 - 这一组操作管理的是日志 service 本身。
 - `ENT_LogInit()` 负责把日志服务拉起。
 - `ENT_LogClose()` 负责把日志服务整体收口。
-- 当仍有 live log handle 存在时，`ENT_LogClose()` 必须拒绝关闭。
+- 当仍有 live log handle 或显式 context 存在时，`ENT_LogClose()` 必须拒绝关闭。
 
 ### `ENT_LogInitHandle()` / `ENT_LogCloseHandle()`
 
@@ -59,8 +59,14 @@ safe after `ENT_LogCtxClose()`.
 
 - `ENT_LogCtxInit()` 创建 context。
 - `ENT_LogCtxInitHandle()` 创建由该 context 直接拥有的句柄。
-- `ENT_LogCtxCloseHandle()` 和 `ENT_LogCtxClose()` 负责把 context-owned handle 一并收口。
+- `ENT_LogCtxCloseHandle()` 只关闭 context-owned handle，context 保留且可创建新句柄。
+- `ENT_LogCtxClose()` 关闭所属句柄并释放 context。
 - context API 不能越权操作 foreign handle 或 default handle。
+
+三个句柄/context close 入口的 `ENT_SYS_NORMAL`、`ENT_LOG_PATH_FAILED` 和
+`ENT_LOG_IO_FAILED` 均是对应对象已完成关闭的返回值。owner 必须清空已释放槽位并报告原错误；
+`ENT_LOG_THREAD_FAILED` 保留对象待关闭重试。服务 close 不会代替句柄关闭或返回其历史 I/O/path 错误。
+参见 [关闭返回契约](../log-return-codes.md#close-disposition)。
 
 ## Flush 语义
 
