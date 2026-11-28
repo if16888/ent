@@ -888,6 +888,18 @@ if(ENT_ENABLE_SQLITE AND ENT_SQLITE_FOUND)
   add_test(NAME test_sqlite_write_callback COMMAND test_sqlite_write_callback)
 endif()
 
+if(TARGET ent_s AND ENT_ENABLE_SQLITE AND ENT_SQLITE_FOUND)
+  add_executable(test_ent_db_sqlite_contract test_ent_db_sqlite_contract.c)
+  if(TARGET ent_msg_codegen)
+    add_dependencies(test_ent_db_sqlite_contract ent_msg_codegen)
+  endif()
+  target_include_directories(test_ent_db_sqlite_contract PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../inc)
+  ent_test_link_db_deps(test_ent_db_sqlite_contract)
+  target_link_libraries(test_ent_db_sqlite_contract PRIVATE ent_s)
+  add_test(NAME test_ent_db_sqlite_contract COMMAND test_ent_db_sqlite_contract)
+endif()
+
 add_executable(test_utl_time test_utl_time.c ../comm/utl_time.c)
 add_dependencies(test_utl_time ent_msg_codegen)
 target_include_directories(test_utl_time PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../inc)

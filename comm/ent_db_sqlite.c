@@ -428,6 +428,7 @@ static MSG_ID_T iENT_DbSqliteExecWrite(sqlite3* dbHandle,
                                        void* userData)
 {
     int rc;
+    int totalBefore = sqlite3_total_changes(dbHandle);
     long long rows;
 
     do
@@ -442,7 +443,10 @@ static MSG_ID_T iENT_DbSqliteExecWrite(sqlite3* dbHandle,
         return ENT_DBS_EXEC_FAILED;
     }
 
-    rows = (long long)sqlite3_changes(dbHandle);
+    /* Like the raw write completion callback, do not reuse the direct
+     * DML count left by a previous statement for DDL/transaction control. */
+    rows = (sqlite3_total_changes(dbHandle) == totalBefore)
+         ? 0 : (long long)sqlite3_changes(dbHandle);
     if(userCb != NULL)
     {
         userCb(NULL, NULL, rows, 0, userData);

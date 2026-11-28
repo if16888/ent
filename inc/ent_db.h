@@ -124,6 +124,9 @@ ENT_PUBLIC MSG_ID_T ENT_DbReadParams(DB_HANDLE dbHandle,
                                      SqlResultCB sqlCb,
                                      void* userData);
 
+/* SQLite single-statement writes report direct affected rows at execution.
+ * DDL/transaction control reports zero, and rollback does not revise earlier
+ * statement callbacks. Completion uses NULL matrices and zero columns. */
 ENT_PUBLIC MSG_ID_T ENT_DbWriteParams(DB_HANDLE dbHandle,
                                       const char* sql,
                                       const ENT_DB_PARAM* params,

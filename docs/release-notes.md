@@ -27,6 +27,17 @@
 - Condition-variable documentation now specifies Windows-only RW-lock waits;
   POSIX RW-lock waits return `ENT_UTHD_UNSUPPORTED_LOCK`.
 
+- PostgreSQL raw and parameterized read callbacks now preserve SQL NULL as
+  a NULL cell pointer, distinct from a non-NULL empty text string, matching
+  the other supported backends. Callers that assumed every PostgreSQL cell
+  was a string must check for NULL before dereferencing it. Callback storage
+  remains borrowed for the callback duration; API signatures and ABI are
+  unchanged.
+- SQLite parameterized single-statement write callbacks now report zero
+  affected rows for ordinary DDL and transaction control instead of reusing
+  a previous DML count. Successful DML still reports directly affected rows
+  at execution; a later rollback does not revise earlier callbacks.
+
 ## DB handle migration from historical auto-replacement
 
 `ENT_DbInitHandle` requires a caller-initialized NULL slot. It rejects a non-NULL
