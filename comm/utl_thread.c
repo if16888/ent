@@ -64,7 +64,6 @@ typedef struct
         pthread_mutex_t    spin;
 #endif
     } lock;
-    char* lockName;
 } UTL_TH_LOCK;
 
 typedef struct
@@ -74,7 +73,6 @@ typedef struct
 #else
     pthread_cond_t        cv;
 #endif
-    char* cvName;
 } UTL_TH_CV;
 
 static MSG_ID_T iUTL_MapLockSts(MSG_ID_T sts)
@@ -137,6 +135,7 @@ static MSG_ID_T iUTL_MapCvSts(MSG_ID_T sts)
 
 ENT_PUBLIC MSG_ID_T UTL_LockInit(UTL_LOCK* lock,const char* name)
 {
+    (void)name;
     if(lock == NULL)
     {
         IENT_LOG_ERROR("lock handle is null\n");
@@ -153,16 +152,13 @@ ENT_PUBLIC MSG_ID_T UTL_LockInit(UTL_LOCK* lock,const char* name)
 
     tmp->lockType = LOCK_MUTEX_E;
 #ifdef _WIN32
-    tmp->lockName = ENT_StrDup(name);
     InitializeCriticalSection(&tmp->lock.cs);
 #else
     int s;
-    tmp->lockName = ENT_StrDup(name);
     s = pthread_mutex_init(&tmp->lock.cs,NULL);
     if(s != 0)
     {
         IENT_LOG_ERROR("pthread_mutex_init failed,error [%d]->[%s]\n",s,strerror(s));
-        if(tmp->lockName) free(tmp->lockName);
         free(tmp);
         return ENT_UTHD_INIT_FAILED;
     }
@@ -173,6 +169,7 @@ ENT_PUBLIC MSG_ID_T UTL_LockInit(UTL_LOCK* lock,const char* name)
 
 static MSG_ID_T iUTL_LockInitRW(UTL_LOCK* lock,const char* name)
 {
+    (void)name;
     UTL_TH_LOCK* tmp = (UTL_TH_LOCK*)malloc(sizeof(UTL_TH_LOCK));
     if(tmp == NULL)
     {
@@ -181,16 +178,13 @@ static MSG_ID_T iUTL_LockInitRW(UTL_LOCK* lock,const char* name)
     }
     tmp->lockType = LOCK_RW_E;
 #ifdef _WIN32
-    tmp->lockName = ENT_StrDup(name);
     InitializeSRWLock(&tmp->lock.rw);
 #else
     int s;
-    tmp->lockName = ENT_StrDup(name);
     s = pthread_rwlock_init(&tmp->lock.rw,NULL);
     if(s != 0)
     {
         IENT_LOG_ERROR("pthread_rwlock_init failed,error [%d]->[%s]\n",s,strerror(s));
-        if(tmp->lockName) free(tmp->lockName);
         free(tmp);
         *lock = NULL;
         return -3;
@@ -202,6 +196,7 @@ static MSG_ID_T iUTL_LockInitRW(UTL_LOCK* lock,const char* name)
 
 static MSG_ID_T iUTL_LockInitSpin(UTL_LOCK* lock,const char* name)
 {
+    (void)name;
     UTL_TH_LOCK* tmp = (UTL_TH_LOCK*)malloc(sizeof(UTL_TH_LOCK));
     if(tmp == NULL)
     {
@@ -210,18 +205,15 @@ static MSG_ID_T iUTL_LockInitSpin(UTL_LOCK* lock,const char* name)
     }
     tmp->lockType = LOCK_SPIN_E;
 #ifdef _WIN32
-    tmp->lockName = ENT_StrDup(name);
     if(!InitializeCriticalSectionAndSpinCount(&tmp->lock.spin,4000))
     {
         IENT_LOG_ERROR("init failed,error [%d]\n",GetLastError());
-        if(tmp->lockName) free(tmp->lockName);
         free(tmp);
         *lock = NULL;
         return -3;
     }
 #else
     int s;
-    tmp->lockName = ENT_StrDup(name);
 #if ENT_HAS_PTHREAD_SPINLOCK
     s = pthread_spin_init(&tmp->lock.spin,PTHREAD_PROCESS_PRIVATE);
 #else
@@ -230,7 +222,6 @@ static MSG_ID_T iUTL_LockInitSpin(UTL_LOCK* lock,const char* name)
     if(s != 0)
     {
         IENT_LOG_ERROR("spin lock init failed,error [%d]->[%s]\n",s,strerror(s));
-        if(tmp->lockName) free(tmp->lockName);
         free(tmp);
         *lock = NULL;
         return -3;
@@ -552,10 +543,6 @@ static MSG_ID_T iUTL_LockCloseMutex(UTL_LOCK lock)
         return -6; /* Keep object and output handle alive for owner cleanup. */
     }
 #endif
-    if(tmp->lockName)
-    {
-        free(tmp->lockName);
-    }
     free(tmp);
     return 0;
 }
@@ -570,10 +557,6 @@ static MSG_ID_T iUTL_LockCloseRW(UTL_LOCK lock)
         return -6;
     }
 #endif
-    if(tmp->lockName)
-    {
-        free(tmp->lockName);
-    }
     free(tmp);
     return 0;
 }
@@ -596,10 +579,6 @@ static MSG_ID_T iUTL_LockCloseSpin(UTL_LOCK lock)
     }
 #endif
 #endif
-    if(tmp->lockName)
-    {
-        free(tmp->lockName);
-    }
     free(tmp);
     return 0;
 }
@@ -640,6 +619,7 @@ ENT_PUBLIC MSG_ID_T UTL_LockClose(UTL_LOCK* lock)
 
 ENT_PUBLIC MSG_ID_T UTL_CVInit(UTL_CV* cv,const char* name)
 {
+    (void)name;
     if(cv == NULL)
     {
         IENT_LOG_ERROR("cv handle is null\n");
@@ -654,17 +634,14 @@ ENT_PUBLIC MSG_ID_T UTL_CVInit(UTL_CV* cv,const char* name)
     }
 
 #ifdef _WIN32
-    tmp->cvName = ENT_StrDup(name);
     InitializeConditionVariable(&tmp->cv);
 #else
     pthread_condattr_t cvAttr;
     int s;
-    tmp->cvName = ENT_StrDup(name);
     s = pthread_condattr_init(&cvAttr);
     if(s != 0)
     {
         IENT_LOG_ERROR("pthread_condattr_init failed,error [%d]->[%s]\n",s,strerror(s));
-        if(tmp->cvName) free(tmp->cvName);
         free(tmp);
         return ENT_UTHD_INIT_FAILED;
     }
@@ -674,7 +651,6 @@ ENT_PUBLIC MSG_ID_T UTL_CVInit(UTL_CV* cv,const char* name)
     {
         IENT_LOG_ERROR("pthread_condattr_setclock failed,error [%d]->[%s]\n",s,strerror(s));
         pthread_condattr_destroy(&cvAttr);
-        if(tmp->cvName) free(tmp->cvName);
         free(tmp);
         return ENT_UTHD_INIT_FAILED;
     }
@@ -684,7 +660,6 @@ ENT_PUBLIC MSG_ID_T UTL_CVInit(UTL_CV* cv,const char* name)
     if(s != 0)
     {
         IENT_LOG_ERROR("pthread_cond_init failed,error [%d]->[%s]\n",s,strerror(s));
-        if(tmp->cvName) free(tmp->cvName);
         free(tmp);
         return ENT_UTHD_INIT_FAILED;
     }
@@ -709,10 +684,6 @@ ENT_PUBLIC MSG_ID_T UTL_CVClose(UTL_CV* cv)
         return ENT_UTHD_WAIT_FAILED;
     }
 #endif
-    if(tmp->cvName)
-    {
-        free(tmp->cvName);
-    }
     free(tmp);
     *cv = NULL;
     return ENT_SYS_NORMAL;

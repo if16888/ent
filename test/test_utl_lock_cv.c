@@ -293,6 +293,88 @@ static int test_cv_wait_and_wake_roundtrip(void)
                        "UTL_LockClose should release the mutex after wake test");
 }
 
+static int test_name_lifecycle(const char* value)
+{
+    const UTL_LOCK_TYPE_T types[] = {LOCK_MUTEX_E, LOCK_RW_E, LOCK_SPIN_E};
+    const UTL_LOCK_RW_TYPE_T modes[] = {RW_WRITE_E, RW_READ_E};
+    UTL_LOCK locks[3] = {NULL, NULL, NULL};
+    UTL_CV cv = NULL;
+    char* name = NULL;
+    int failures = 0;
+    size_t i;
+
+    if(value != NULL)
+    {
+        size_t len = strlen(value) + 1;
+        name = (char*)malloc(len);
+        if(expect_true(name != NULL, "caller name allocation should succeed") != 0)
+        {
+            return 1;
+        }
+        memcpy(name, value, len);
+    }
+
+    for(i = 0; i < sizeof(types) / sizeof(types[0]); i++)
+    {
+        failures += expect_true(UTL_LockInitEx(&locks[i], name, types[i]) == ENT_SYS_NORMAL &&
+                                locks[i] != NULL,
+                                "lock init should succeed for name lifecycle test");
+    }
+    failures += expect_true(UTL_CVInit(&cv, name) == ENT_SYS_NORMAL && cv != NULL,
+                            "CV init should succeed for name lifecycle test");
+
+    /* The caller may release its name as soon as initialization finishes. */
+    free(name);
+    int ready = failures == 0;
+    if(cv != NULL)
+    {
+        if(ready)
+        {
+            failures += expect_true(UTL_CVWake(cv) == ENT_SYS_NORMAL &&
+                                    UTL_CVWakeAll(cv) == ENT_SYS_NORMAL,
+                                    "CV should support notification after name release");
+        }
+        failures += expect_true(UTL_CVClose(&cv) == ENT_SYS_NORMAL && cv == NULL,
+                                "CV close should succeed and clear the handle");
+    }
+
+    for(i = 0; i < sizeof(types) / sizeof(types[0]); i++)
+    {
+        int released = 1;
+        if(locks[i] == NULL)
+        {
+            continue;
+        }
+        if(ready)
+        {
+            size_t j;
+            size_t count = types[i] == LOCK_RW_E ? 2 : 1;
+            for(j = 0; j < count; j++)
+            {
+                if(expect_true(UTL_LockEnterEx(locks[i], modes[j]) == ENT_SYS_NORMAL,
+                               "lock should be usable after name release") != 0)
+                {
+                    failures++;
+                    break;
+                }
+                released = UTL_LockLeaveEx(locks[i], modes[j]) == ENT_SYS_NORMAL;
+                failures += expect_true(released, "lock release should succeed after name release");
+                if(!released)
+                {
+                    break;
+                }
+            }
+        }
+        /* Do not destroy a lock if its release failed. */
+        if(released)
+        {
+            failures += expect_true(UTL_LockClose(&locks[i]) == ENT_SYS_NORMAL && locks[i] == NULL,
+                                    "lock close should succeed and clear the handle");
+        }
+    }
+    return failures;
+}
+
 int main(void)
 {
     int failures = 0;
@@ -301,6 +383,9 @@ int main(void)
     failures += test_cv_wait_timeout_semantics();
     failures += test_cv_explicit_wait_contract();
     failures += test_cv_wait_and_wake_roundtrip();
+    failures += test_name_lifecycle("caller-name");
+    failures += test_name_lifecycle("");
+    failures += test_name_lifecycle(NULL);
     if(failures != 0)
     {
         return EXIT_FAILURE;

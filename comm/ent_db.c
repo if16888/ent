@@ -15,7 +15,6 @@
  *
  *-----------------------------------------------------------------------------
  */
-#include <stdio.h>
 #include <stdlib.h>
 #include <memory.h>
 #include <time.h>
@@ -40,44 +39,6 @@ static pthread_mutex_t  sDbMutex = PTHREAD_MUTEX_INITIALIZER;
 
 long                    sDbNum = 0;
 volatile static bool    sDbMutexInit = false;
-/*+++++++++++++++++++++++++ FUNCTION DESCRIPTION ++++++++++++++++++++++++++++++
- *
- * NAME        :defSqlResultCb
- *
- * DESCRIPTION :
- *
- * COMPLETION
- * STATUS      :  void
- *
- *-----------------------------------------------------------------------------
- */
-static void defSqlResultCb(char** fields,char** rowRes,long long rowNum,int columnNum,void* data)
-{
-    printf("Affect rows [%lld]\n",rowNum);
-    if(fields ==NULL || rowRes == NULL)
-    {
-        return;
-    }
-    int rowIdx = 0;
-    int colIdx = 0;
-
-    for(colIdx = 0; colIdx<columnNum; colIdx++)
-    {
-        printf("%s ",fields[colIdx] ? fields[colIdx] : "(null)");
-    }
-    printf("\n");
-
-    for(rowIdx = 0; rowIdx < rowNum; rowIdx++)
-    {
-        for(colIdx = 0; colIdx<columnNum; colIdx++)
-        {
-            printf("%s ",rowRes[rowIdx*columnNum+colIdx] ?
-                   rowRes[rowIdx*columnNum+colIdx] : "(null)");
-        }
-        printf("\n");
-    }
-    (void)data;
-}
 
 static MSG_ID_T iENT_DbBackendUnsupported(DB_TYPE dbType)
 {

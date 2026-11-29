@@ -97,8 +97,6 @@ typedef struct
     BOOL              workerThreadIdValid;
 }UTL_TPOOL_THREAD;
 
-static int sPoolIdx;
-
 #define DEFAULT_NUM   8
 #define UTL_TPOOL_TAG (0xEB90F00D)
 
