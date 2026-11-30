@@ -92,8 +92,8 @@ MSG_ID_T ENT_LogSetOption(ENT_LOG logHandle, ENT_LOG_OPTIONS_E option, const voi
                 log->logPath = NULL;
             }
             log->logPath = newPath;
-            /* Reopen on the next write even if the calendar day is unchanged.
-             * iENT_LogRollCheck closes the old FILE under the I/O lock. */
+            /* Recheck the destination on the next write even if the calendar
+             * day is unchanged. The I/O lock protects the file handoff. */
             log->nextCreate = 0;
             break;
         }

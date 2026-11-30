@@ -160,8 +160,20 @@ POSIX Linux buffered flush waits use a monotonic-clock condition variable,
 rather than a realtime-clock absolute deadline. Log filenames and rotation
 are based on local calendar dates; DST transitions are not assumed to be
 exactly 86,400 seconds. Updating `ENT_LOG_PATH_E` commits a new directory
-for **subsequent** writes: the next write rolls the previously open file
-and opens the current day's file under the new directory. Pending buffered
-records may still be processed according to the asynchronous queue's normal
-ordering. File open/close failures are returned through existing logging
-status codes; no new public API or ABI is introduced.
+for **subsequent** writes: the next write attempts to open the current day's
+file under the new directory before closing the previous file. If the open
+fails, the writer keeps the previous file (or uses `stderr` if none is open),
+attempts the current record there, and retries the rollover on later writes.
+If the replacement opens but closing the previous file fails, the writer
+keeps the replacement and attempts the current record there. Repeated path
+settings, including aliases of the same file, can reuse the existing stream
+on Windows after flushing it; its sharing mode is unchanged. Reuse requires
+a successful full 128-bit file ID and volume comparison. If that information
+is unavailable, the sharing error remains an I/O failure and the old stream
+stays open for retry.
+
+Pending buffered records may still be processed according to the asynchronous
+queue's normal ordering. Open and close I/O failures are reported immediately
+by synchronous writes and through the existing asynchronous error contract at
+close for buffered writes. They do not imply that the current record was not
+written. No new public API or ABI is introduced.

@@ -16,6 +16,8 @@
 #include <time.h>
 #include "ient_comm.h"
 #ifdef _WIN32
+#include <errno.h>
+#include <io.h>
 #include <sys/timeb.h>
 #include <windows.h>
 #include <tchar.h>
@@ -104,6 +106,45 @@ MSG_ID_T ENT_LogTestBuildFileName(char* output,
 }
 #endif
 
+#ifdef _WIN32
+/* fopen_s does not share its file. A repeated path setting (including an
+ * alias of the same file) can therefore conflict with our own stream. Only
+ * reuse that stream when the two native handles identify the same file. */
+static bool iENT_LogSameFile(FILE* fp, const char* fileName)
+{
+#if defined(_WIN32_WINNT) && _WIN32_WINNT >= 0x0602
+    static const BYTE emptyId[16] = {0};
+    FILE_ID_INFO oldInfo, newInfo;
+    HANDLE oldHandle = (HANDLE)_get_osfhandle(_fileno(fp));
+    HANDLE newHandle;
+    bool same = false;
+
+    if(oldHandle == INVALID_HANDLE_VALUE ||
+       !GetFileInformationByHandleEx(oldHandle, FileIdInfo, &oldInfo, (DWORD)sizeof(oldInfo)) ||
+       memcmp(oldInfo.FileId.Identifier, emptyId, sizeof(emptyId)) == 0)
+        return false;
+    newHandle = CreateFileA(fileName, 0,
+                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                            NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if(newHandle == INVALID_HANDLE_VALUE)
+        return false;
+    if(GetFileInformationByHandleEx(newHandle, FileIdInfo, &newInfo, (DWORD)sizeof(newInfo)))
+    {
+        same = oldInfo.VolumeSerialNumber == newInfo.VolumeSerialNumber &&
+               memcmp(oldInfo.FileId.Identifier, newInfo.FileId.Identifier,
+                      sizeof(oldInfo.FileId.Identifier)) == 0;
+    }
+    return CloseHandle(newHandle) && same;
+#else
+    /* Older SDK targets do not expose FileIdInfo. A 64-bit file index
+     * is not sufficient on every filesystem (notably ReFS). */
+    (void)fp;
+    (void)fileName;
+    return false;
+#endif
+}
+#endif
+
 static MSG_ID_T iENT_LogRollCheck(ENT_LOG logHandle, time_t nowTime)
 {
     ENT_LOG_CTX_INTERNAL* log = (ENT_LOG_CTX_INTERNAL*)logHandle;
@@ -112,6 +153,11 @@ static MSG_ID_T iENT_LogRollCheck(ENT_LOG logHandle, time_t nowTime)
     char fileName[PATH_MAX];
     struct tm nowTm;
     time_t nextMidnight;
+    FILE* newFp;
+    MSG_ID_T sts = ENT_SYS_NORMAL;
+#if defined(_WIN32) && defined(_MSC_VER)
+    bool dosErrorCleared;
+#endif
 
     if(log == NULL)
     {
@@ -153,64 +199,96 @@ static MSG_ID_T iENT_LogRollCheck(ENT_LOG logHandle, time_t nowTime)
                              log->logPath, log->moduleName, dayStr) < 0)
         return ENT_LOG_PATH_FAILED;
 
-    if(log->logFp != NULL)
+    /* Keep the old stream and boundary until opening its replacement
+     * succeeds. An unavailable destination must remain retryable. */
+#ifdef _WIN32
+#ifdef _MSC_VER
+    dosErrorCleared = _set_doserrno(0) == 0;
+#else
+    _doserrno = 0;
+#endif
+#endif
+    newFp = ENT_FOpen(fileName, "a");
+    if(newFp == NULL)
     {
-        if(fclose(log->logFp) != 0)
+#ifdef _WIN32
+#ifdef _MSC_VER
+        unsigned long openError = 0;
+        if(!dosErrorCleared || _get_doserrno(&openError) != 0)
+            openError = 0;
+#else
+        unsigned long openError = _doserrno;
+#endif
+        if(openError == ERROR_SHARING_VIOLATION && log->logFp != NULL &&
+           iENT_LogSameFile(log->logFp, fileName))
         {
-            log->logFp = NULL;
-            return ENT_LOG_IO_FAILED;
+            /* Preserve the flush previously performed by closing the file,
+             * without changing the stream's existing flush bookkeeping. */
+            if(fflush(log->logFp) != 0)
+                return ENT_LOG_IO_FAILED;
         }
-        log->logFp = NULL;
-    }
-
-    {
-        log->logFp = ENT_FOpen(fileName, "a");
-        if(log->logFp == NULL)
+        else
+#endif
         {
             fprintf(stderr, "Func [%s] Line [%d],The file %s  was not opened\n", "iENT_LogRollCheck", __LINE__, fileName);
             return ENT_LOG_IO_FAILED;
         }
-        else
+    }
+    else
+    {
+        if(log->logFp != NULL)
         {
-            setvbuf(log->logFp, NULL, _IOFBF, 64 * 1024);
-            /* Only commit the boundary after the new file is open.
-             * Failure must remain retryable on the next write. */
-            log->nextCreate = nextMidnight;
-        }
-
-        if(log->maxNum > 0)
-        {
-            time_t deleteTime;
-            /* Retain by local calendar dates rather than fixed seconds. */
-            nowTm.tm_hour = 0;
-            nowTm.tm_min = 0;
-            nowTm.tm_sec = 0;
-            nowTm.tm_mday -= log->maxNum;
-            nowTm.tm_isdst = -1;
-            deleteTime = mktime(&nowTm);
-            if(deleteTime == (time_t)-1)
+            int closeResult = fclose(log->logFp);
+#ifdef ENT_LOG_TEST_HOOKS
             {
-                return ENT_SYS_NORMAL; /* Could not derive an old date. */
+                extern bool iENT_LogTestFailRollClose(void);
+                if(iENT_LogTestFailRollClose())
+                    closeResult = EOF;
             }
-#ifdef _WIN32
-            localtime_s(&nowTm, &deleteTime);
-#else
-            localtime_r(&deleteTime, &nowTm);
 #endif
-            if(strftime(dayStr, sizeof(dayStr), tmFormat, &nowTm) == 0)
-                return ENT_LOG_IO_FAILED;
-            if(iENT_LogBuildFileName(fileName, sizeof(fileName),
-                                     log->logPath, log->moduleName, dayStr) < 0)
-                return ENT_LOG_PATH_FAILED;
-#ifdef _WIN32
-            DeleteFileA(fileName);
-#else
-            unlink(fileName);
-#endif
+            /* fclose consumes the old stream even on failure. Keep the new
+             * one and report the close error while writing to it. */
+            if(closeResult != 0)
+                sts = ENT_LOG_IO_FAILED;
         }
+        setvbuf(newFp, NULL, _IOFBF, 64 * 1024);
+        log->logFp = newFp;
+    }
+    log->nextCreate = nextMidnight;
+
+    if(log->maxNum > 0)
+    {
+        time_t deleteTime;
+        /* Retain by local calendar dates rather than fixed seconds. */
+        nowTm.tm_hour = 0;
+        nowTm.tm_min = 0;
+        nowTm.tm_sec = 0;
+        nowTm.tm_mday -= log->maxNum;
+        nowTm.tm_isdst = -1;
+        deleteTime = mktime(&nowTm);
+        if(deleteTime == (time_t)-1)
+        {
+            return sts; /* Could not derive an old date. */
+        }
+#ifdef _WIN32
+        if(localtime_s(&nowTm, &deleteTime) != 0)
+#else
+        if(localtime_r(&deleteTime, &nowTm) == NULL)
+#endif
+            return sts < 0 ? sts : ENT_LOG_IO_FAILED;
+        if(strftime(dayStr, sizeof(dayStr), tmFormat, &nowTm) == 0)
+            return sts < 0 ? sts : ENT_LOG_IO_FAILED;
+        if(iENT_LogBuildFileName(fileName, sizeof(fileName),
+                                 log->logPath, log->moduleName, dayStr) < 0)
+            return sts < 0 ? sts : ENT_LOG_PATH_FAILED;
+#ifdef _WIN32
+        DeleteFileA(fileName);
+#else
+        unlink(fileName);
+#endif
     }
 
-    return ENT_SYS_NORMAL;
+    return sts;
 }
 
 MSG_ID_T iENT_LogFormatMessage(const char* format,

@@ -139,12 +139,13 @@ ENT_PUBLIC MSG_ID_T  ENT_LogCloseHandle(ENT_LOG logHandle);
 
 /*
  * Write APIs (ENT_LogRaw and the level-based variants below) report I/O
- * failures through the return value. A failed daily rollover does not drop
- * the record: the message is still written to the current stream (the
- * previous file, or stderr when no file is open) and the failure is
- * returned immediately. The buffered path keeps the record the same way but
- * surfaces such failures at close. Callers must not treat a negative result
- * as "nothing was written" and resend the same record.
+ * failures through the return value. A failed rollover (date or path change)
+ * still attempts to write the record once: if opening the destination fails,
+ * it uses the previous file, or stderr when no file is open; later writes
+ * retry the rollover. If the replacement opens but closing the previous
+ * file fails, it uses the replacement. Synchronous writes report the error
+ * immediately; buffered writes surface such failures at close. Callers must
+ * not treat a negative result as "nothing was written" and resend a record.
  */
 ENT_PUBLIC MSG_ID_T  ENT_LogRaw(ENT_LOG logHandle,const char* format,...);
 
