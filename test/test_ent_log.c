@@ -10,6 +10,7 @@
 #ifdef _WIN32
 #include <Windows.h>
 #include <direct.h>
+#include <io.h>
 #else
 #include <pthread.h>
 #include <dirent.h>
@@ -3307,6 +3308,17 @@ bool iENT_LogTestFailRollCheck(void)
     return sFailRollCheck;
 }
 
+/* The directory-handoff fixture owns its only live handle. Arm before
+ * starting its worker and inspect only after close has joined that worker. */
+static bool sFailRollClose;
+bool iENT_LogTestFailRollClose(void)
+{
+    if(!sFailRollClose)
+        return false;
+    sFailRollClose = false;
+    return true;
+}
+
 void iENT_LogTestCtxInitReserved(void)
 {
 #ifndef _WIN32
@@ -3973,10 +3985,563 @@ DONE:
     return failed;
 }
 
+static int test_remove_empty_dir(const char* path)
+{
+#ifdef _WIN32
+    return RemoveDirectoryA(path) ? 0 : -1;
+#else
+    return rmdir(path);
+#endif
+}
+
+static int test_restore_dir(const char* path)
+{
+#ifdef _WIN32
+    return CreateDirectoryA(path, NULL) ? 0 : -1;
+#else
+    return mkdir(path, 0700);
+#endif
+}
+
+static int test_handoff_record(ENT_LOG handle, bool buffered, bool raw,
+                              const char* message, MSG_ID_T syncStatus)
+{
+    MSG_ID_T status = raw ? ENT_LogRaw(handle, "%s", message) :
+                            ENT_LogWarn(handle, "%s", message);
+    if(expect_true(status == (buffered ? ENT_SYS_NORMAL : syncStatus), message))
+        return 1;
+    if(buffered)
+    {
+        long long deadline = iENT_LogNowMs() + 5000;
+        ENT_LOG_BUFFER_STATS_T stats;
+        do
+        {
+            if(ENT_LogGetBufferStats(handle, &stats) != ENT_SYS_NORMAL)
+                return 1;
+            if(stats.queuedBytes == 0)
+                return 0;
+            test_sleep_ms(5);
+        } while(iENT_LogNowMs() < deadline);
+        return expect_true(0, "handoff record must be processed before the next path update");
+    }
+    return 0;
+}
+
+typedef struct
+{
+    long long bytes;
+    time_t nextCreate;
+} TEST_HANDOFF_IO_STATE;
+
+static TEST_HANDOFF_IO_STATE test_handoff_io_state(ENT_LOG handle)
+{
+    ENT_LOG_CTX_INTERNAL* log = (ENT_LOG_CTX_INTERNAL*)handle;
+    TEST_HANDOFF_IO_STATE state;
+    iENT_LogIoLock(log);
+    state.bytes = iTestLogFileBytes(log->logFp);
+    state.nextCreate = log->nextCreate;
+    iENT_LogIoUnlock(log);
+    return state;
+}
+
+static int test_handoff_flushed(const char* dir, const char* record,
+                                TEST_HANDOFF_IO_STATE before, TEST_HANDOFF_IO_STATE after)
+{
+    if(before.bytes < 0 || after.bytes < 0)
+        return expect_true(0, "observe handoff file sizes without flushing the stream");
+    if(before.nextCreate == after.nextCreate)
+        return expect_true(after.bytes >= before.bytes + (long long)strlen(record),
+                           "same-file handoff must flush the previous record before switching directories");
+    else
+    {
+        /* If local midnight occurred, the previous record is in the now
+         * closed dated file, not in the current stream's size. */
+        time_t previousDay = before.nextCreate - 1;
+        struct tm day;
+        char dayStr[9];
+        char path[512];
+#ifdef _WIN32
+        if(localtime_s(&day, &previousDay) != 0) return 1;
+#else
+        if(localtime_r(&previousDay, &day) == NULL) return 1;
+#endif
+        if(strftime(dayStr, sizeof(dayStr), "%Y%m%d", &day) == 0 ||
+           ENT_LogTestBuildFileName(path, sizeof(path), dir, "Handoff", dayStr) != ENT_SYS_NORMAL)
+            return 1;
+        return expect_true(file_contains(path, record), "dated handoff must flush the previous record");
+    }
+}
+
+/* Verify every record's exact suffix, including its newline, and count
+ * duplicates. The fixture directories contain only these synthetic logs. */
+static int test_handoff_read(const char* path, const char* const* records,
+                             size_t count, int* matches, bool allowDiagnostics)
+{
+    FILE* fp = ENT_FOpen(path, "r");
+    char line[512];
+    int failed = 0;
+    if(fp == NULL)
+        return expect_true(0, "could not read back the handoff records");
+    while(fgets(line, sizeof(line), fp) != NULL)
+    {
+        size_t i;
+        for(i = 0; i < count; ++i)
+        {
+            const char* record = strstr(line, records[i]);
+            if(record != NULL && strcmp(record, records[i]) == 0)
+            {
+                matches[i]++;
+                break;
+            }
+        }
+        if(i == count && !allowDiagnostics)
+            failed += expect_true(0, "unexpected record in the handoff file");
+    }
+    failed += expect_true(!ferror(fp), "handoff file must be read completely");
+    failed += expect_true(fclose(fp) == 0, "handoff readback must close normally");
+    return failed;
+}
+
+/* Read all dates in the temporary directory, so a normal local midnight
+ * during the test does not invalidate its expected filenames. */
+static int test_handoff_records(const char* dir, const char* const* records, size_t count)
+{
+    int matches[5] = {0};
+    char child[512];
+    int failed = 0;
+    size_t i;
+    if(count > sizeof(matches) / sizeof(matches[0]))
+        return 1;
+#ifdef _WIN32
+    {
+        WIN32_FIND_DATAA data;
+        HANDLE files;
+        snprintf(child, sizeof(child), "%s\\*.log", dir);
+        files = FindFirstFileA(child, &data);
+        if(files == INVALID_HANDLE_VALUE)
+            return expect_true(0, "expected at least one handoff log file");
+        do
+        {
+            snprintf(child, sizeof(child), "%s\\%s", dir, data.cFileName);
+            failed += test_handoff_read(child, records, count, matches, false);
+        } while(FindNextFileA(files, &data));
+        failed += expect_true(GetLastError() == ERROR_NO_MORE_FILES, "enumerate all handoff log files");
+        failed += expect_true(FindClose(files) != 0, "close handoff file enumeration");
+    }
+#else
+    {
+        DIR* files = opendir(dir);
+        struct dirent* data;
+        if(files == NULL)
+            return 1;
+        for(;;)
+        {
+            errno = 0;
+            data = readdir(files);
+            if(data == NULL)
+            {
+                failed += expect_true(errno == 0, "enumerate all handoff log files");
+                break;
+            }
+            if(strcmp(data->d_name, ".") == 0 || strcmp(data->d_name, "..") == 0)
+                continue;
+            snprintf(child, sizeof(child), "%s/%s", dir, data->d_name);
+            failed += test_handoff_read(child, records, count, matches, false);
+        }
+        failed += expect_true(closedir(files) == 0, "close handoff file enumeration");
+    }
+#endif
+    for(i = 0; i < count; ++i)
+        failed += expect_true(matches[i] == 1, records[i]);
+    return failed;
+}
+
+static int test_capture_stderr(const char* path, FILE** capture, int* savedFd)
+{
+    FILE* fp = ENT_FOpen(path, "w");
+    int fd;
+    if(fp == NULL)
+        return 1;
+    if(fflush(stderr) == 0)
+    {
+#ifdef _WIN32
+        fd = _dup(_fileno(stderr));
+        if(fd >= 0)
+        {
+            if(_dup2(_fileno(fp), _fileno(stderr)) == 0)
+            {
+                *capture = fp;
+                *savedFd = fd;
+                return 0;
+            }
+            _close(fd);
+        }
+#else
+        fd = dup(fileno(stderr));
+        if(fd >= 0)
+        {
+            if(dup2(fileno(fp), fileno(stderr)) >= 0)
+            {
+                *capture = fp;
+                *savedFd = fd;
+                return 0;
+            }
+            close(fd);
+        }
+#endif
+    }
+    fclose(fp);
+    return 1;
+}
+
+static int test_finish_capture(FILE* capture, int savedFd)
+{
+    int failed = expect_true(fflush(stderr) == 0, "flush captured stderr");
+    bool restored;
+#ifdef _WIN32
+    restored = _dup2(savedFd, _fileno(stderr)) == 0;
+    failed += expect_true(_close(savedFd) == 0, "close saved stderr descriptor");
+#else
+    restored = dup2(savedFd, fileno(stderr)) >= 0;
+    failed += expect_true(close(savedFd) == 0, "close saved stderr descriptor");
+#endif
+    failed += expect_true(fclose(capture) == 0, "close captured stderr");
+    if(!restored)
+    {
+        printf("Could not restore stderr\n");
+        return -1;
+    }
+    return failed;
+}
+
+typedef enum
+{
+    TEST_HANDOFF_NORMAL,
+    TEST_HANDOFF_OPEN_FAILURE,
+    TEST_HANDOFF_CLOSE_FAILURE
+} TEST_HANDOFF_CASE;
+
+static int test_log_directory_handoff(bool buffered, TEST_HANDOFF_CASE target)
+{
+    static const char* const aRecords[] = {
+        "handoff before\n", "handoff same directory\n", "handoff directory alias\n",
+        "handoff unavailable raw\n", "handoff unavailable leveled\n"
+    };
+    static const char* const bRecords[] = {"handoff replacement\n", "handoff replacement next\n"};
+    static const char* const cRecords[] = {"handoff final\n"};
+    char dirs[3][256];
+    char alias[260];
+    char capturePath[512];
+    ENT_LOG handle = NULL;
+    FILE* capture = NULL;
+    int savedFd = -1;
+    bool serviceOpen = false;
+    int dirCount = 0;
+    int batch = 32;
+    int failed = 1;
+    MSG_ID_T status;
+
+    for(; dirCount < 3; ++dirCount)
+        if(make_temp_dir(dirs[dirCount], sizeof(dirs[dirCount])) != 0)
+            goto cleanup;
+    if(target == TEST_HANDOFF_OPEN_FAILURE)
+    {
+        /* Capture only our synthetic test output. Begin before starting the
+         * worker and restore after it has joined. */
+        snprintf(capturePath, sizeof(capturePath), "%s%srollover-stderr.txt", dirs[2], ENT_FILE_SEP);
+        if(test_capture_stderr(capturePath, &capture, &savedFd) != 0)
+            goto cleanup;
+    }
+    if(ENT_LogInit() != ENT_SYS_NORMAL)
+        goto cleanup;
+    serviceOpen = true;
+    if(ENT_LogInitHandle(&handle, "Handoff", dirs[0]) != ENT_SYS_NORMAL)
+        goto cleanup;
+
+    sFailRollClose = target == TEST_HANDOFF_CLOSE_FAILURE;
+    if(buffered && (ENT_LogSetOption(handle, ENT_LOG_FLUSH_BATCH_E, &batch) != ENT_SYS_NORMAL ||
+                   ENT_LogSetOption(handle, ENT_LOG_BUFFER_E, &buffered) != ENT_SYS_NORMAL))
+        goto cleanup;
+    if(test_handoff_record(handle, buffered, true, aRecords[0], ENT_SYS_NORMAL))
+        goto cleanup;
+    if(target != TEST_HANDOFF_CLOSE_FAILURE)
+    {
+        TEST_HANDOFF_IO_STATE before, after;
+        snprintf(alias, sizeof(alias), "%s%s.", dirs[0], ENT_FILE_SEP);
+        if(buffered)
+        {
+            before = test_handoff_io_state(handle);
+            if(expect_true(before.bytes == 0, "initial buffered handoff record must be pending"))
+                goto cleanup;
+        }
+        if(ENT_LogSetOption(handle, ENT_LOG_PATH_E, dirs[0]) != ENT_SYS_NORMAL ||
+           test_handoff_record(handle, buffered, false, aRecords[1], ENT_SYS_NORMAL))
+            goto cleanup;
+        if(buffered)
+        {
+            after = test_handoff_io_state(handle);
+            if(test_handoff_flushed(dirs[0], aRecords[0], before, after))
+                goto cleanup;
+            before = after;
+        }
+        if(ENT_LogSetOption(handle, ENT_LOG_PATH_E, alias) != ENT_SYS_NORMAL ||
+           test_handoff_record(handle, buffered, true, aRecords[2], ENT_SYS_NORMAL))
+            goto cleanup;
+        if(buffered && test_handoff_flushed(dirs[0], aRecords[1], before,
+                                           test_handoff_io_state(handle)))
+            goto cleanup;
+    }
+
+    if(ENT_LogSetOption(handle, ENT_LOG_PATH_E, dirs[1]) != ENT_SYS_NORMAL)
+        goto cleanup;
+    if(target == TEST_HANDOFF_OPEN_FAILURE)
+    {
+        /* The option was valid when set. Its empty directory is only
+         * temporarily unavailable; restoring it must make writes retry. */
+        if(test_remove_empty_dir(dirs[1]) != 0 ||
+           test_handoff_record(handle, buffered, true, aRecords[3], ENT_LOG_IO_FAILED) ||
+           test_handoff_record(handle, buffered, false, aRecords[4], ENT_LOG_IO_FAILED) ||
+           test_restore_dir(dirs[1]) != 0)
+            goto cleanup;
+    }
+    if(test_handoff_record(handle, buffered, false, bRecords[0],
+                           target == TEST_HANDOFF_CLOSE_FAILURE ? ENT_LOG_IO_FAILED : ENT_SYS_NORMAL) ||
+       test_handoff_record(handle, buffered, true, bRecords[1], ENT_SYS_NORMAL) ||
+       ENT_LogSetOption(handle, ENT_LOG_PATH_E, dirs[2]) != ENT_SYS_NORMAL ||
+       test_handoff_record(handle, buffered, true, cRecords[0], ENT_SYS_NORMAL))
+        goto cleanup;
+    failed = 0;
+
+cleanup:
+    if(handle != NULL)
+    {
+        status = ENT_LogCloseHandle(handle);
+        if(!test_close_completed(status))
+            return -1;
+        if(!failed)
+            failed += expect_true(status == (buffered && target != TEST_HANDOFF_NORMAL ?
+                                             ENT_LOG_IO_FAILED : ENT_SYS_NORMAL),
+                                  "handoff close must preserve its asynchronous status");
+    }
+    if(!failed && target == TEST_HANDOFF_CLOSE_FAILURE)
+        failed += expect_true(!sFailRollClose, "replacement must close the previous real stream");
+    sFailRollClose = false;
+    if(serviceOpen && ENT_LogClose() != ENT_SYS_NORMAL)
+        return -1;
+    if(capture != NULL)
+    {
+        int result = test_finish_capture(capture, savedFd);
+        int matches[2] = {0};
+        if(result < 0)
+            return -1;
+        failed += result;
+        failed += test_handoff_read(capturePath, aRecords + 3, 2, matches, true);
+        failed += expect_true(matches[0] == 0 && matches[1] == 0,
+                              "previous-stream fallback must not also write records to stderr");
+        failed += expect_true(remove(capturePath) == 0, "remove captured handoff stderr");
+    }
+    if(!failed)
+    {
+        size_t count = target == TEST_HANDOFF_OPEN_FAILURE ? 5 :
+                       (target == TEST_HANDOFF_NORMAL ? 3 : 1);
+        failed += test_handoff_records(dirs[0], aRecords, count);
+        failed += test_handoff_records(dirs[1], bRecords, 2);
+        failed += test_handoff_records(dirs[2], cRecords, 1);
+    }
+    while(dirCount > 0)
+    {
+        remove_dir_contents(dirs[--dirCount]);
+        failed += expect_true(!path_exists(dirs[dirCount]), "remove temporary handoff directory");
+    }
+    if(!failed)
+        printf("PASS directory handoff: %s, %s\n", buffered ? "buffered" : "synchronous",
+               target == TEST_HANDOFF_OPEN_FAILURE ? "unavailable destination recovery" :
+               (target == TEST_HANDOFF_NORMAL ? "normal rotation" : "old-stream close failure"));
+    return failed;
+}
+
+#ifdef _WIN32
+static int test_log_windows_owner_handoff(bool* dayChanged)
+{
+    static const char* const aRecords[] = {"owner A before\n", "owner A during sharing failure\n"};
+    static const char* const bRecords[] = {"owner B before\n", "owner B still open\n", "owner A after B close\n"};
+    char first[256], second[256];
+    ENT_LOG a = NULL, b = NULL;
+    bool serviceOpen = false;
+    int failed = 1;
+    MSG_ID_T status;
+    TEST_HANDOFF_IO_STATE bState;
+    if(make_temp_dir(first, sizeof(first)) != 0) return 1;
+    if(make_temp_dir(second, sizeof(second)) != 0)
+    {
+        remove_dir_contents(first);
+        return 1;
+    }
+    if(ENT_LogInit() != ENT_SYS_NORMAL)
+        goto cleanup;
+    serviceOpen = true;
+    if(ENT_LogInitHandle(&a, "OwnerHandoff", first) != ENT_SYS_NORMAL ||
+       ENT_LogInitHandle(&b, "OwnerHandoff", second) != ENT_SYS_NORMAL ||
+       test_handoff_record(a, false, true, aRecords[0], ENT_SYS_NORMAL) ||
+       test_handoff_record(b, false, true, bRecords[0], ENT_SYS_NORMAL))
+        goto cleanup;
+    bState = test_handoff_io_state(b);
+    if(ENT_LogSetOption(a, ENT_LOG_PATH_E, second) != ENT_SYS_NORMAL)
+        goto cleanup;
+
+    /* Both owners are synchronous and called sequentially. B's own stream
+     * denies a second writer; A must not mistake B's file for its own. */
+    status = ENT_LogWarn(a, "%s", aRecords[1]);
+    if(status == ENT_SYS_NORMAL && test_handoff_io_state(a).nextCreate > bState.nextCreate)
+    {
+        /* The actual target became a different day's file. Retry once with
+         * fresh directories rather than accepting an untested conflict. */
+        *dayChanged = true;
+        failed = 0;
+        goto cleanup;
+    }
+    if(expect_true(status == ENT_LOG_IO_FAILED, "an independently owned file must reject the handoff") ||
+       test_handoff_record(b, false, true, bRecords[1], ENT_SYS_NORMAL))
+        goto cleanup;
+    status = ENT_LogCloseHandle(b);
+    if(!test_close_completed(status))
+        return -1;
+    b = NULL;
+    if(expect_true(status == ENT_SYS_NORMAL, "B's owner closes normally") ||
+       test_handoff_records(second, bRecords, 2) ||
+       test_handoff_record(a, false, true, bRecords[2], ENT_SYS_NORMAL))
+        goto cleanup;
+    failed = 0;
+
+cleanup:
+    if(b != NULL)
+    {
+        status = ENT_LogCloseHandle(b);
+        if(!test_close_completed(status)) return -1;
+        failed += expect_true(status == ENT_SYS_NORMAL, "close B's remaining handle");
+    }
+    if(a != NULL)
+    {
+        status = ENT_LogCloseHandle(a);
+        if(!test_close_completed(status)) return -1;
+        failed += expect_true(status == ENT_SYS_NORMAL, "close A's handle normally");
+    }
+    if(serviceOpen && ENT_LogClose() != ENT_SYS_NORMAL)
+        return -1;
+    if(!failed && !*dayChanged)
+    {
+        failed += test_handoff_records(first, aRecords, 2);
+        failed += test_handoff_records(second, bRecords, 3);
+    }
+    remove_dir_contents(first);
+    remove_dir_contents(second);
+    failed += expect_true(!path_exists(first) && !path_exists(second), "remove owner handoff directories");
+    if(!failed && !*dayChanged)
+        printf("PASS Windows owner handoff: sharing failure then retry after close\n");
+    return failed;
+}
+#endif
+
+static int test_log_first_open_failure(void)
+{
+    static const char* const stderrRecords[] = {"handoff first record on stderr\n"};
+    static const char* const fileRecords[] = {"handoff first file after recovery\n"};
+    char dir[256], captureDir[256], capturePath[512];
+    ENT_LOG handle = NULL;
+    FILE* capture = NULL;
+    int savedFd = -1;
+    bool serviceOpen = false;
+    int matches = 0;
+    int failed = 1;
+    if(make_temp_dir(dir, sizeof(dir)) != 0)
+        return 1;
+    if(make_temp_dir(captureDir, sizeof(captureDir)) != 0)
+    {
+        remove_dir_contents(dir);
+        return 1;
+    }
+    snprintf(capturePath, sizeof(capturePath), "%s%sfirst-open.txt", captureDir, ENT_FILE_SEP);
+    if(ENT_LogInit() != ENT_SYS_NORMAL)
+        goto cleanup;
+    serviceOpen = true;
+    if(ENT_LogInitHandle(&handle, "FirstOpen", dir) != ENT_SYS_NORMAL ||
+       test_remove_empty_dir(dir) != 0 ||
+       test_capture_stderr(capturePath, &capture, &savedFd) != 0)
+        goto cleanup;
+    failed = test_handoff_record(handle, false, true, stderrRecords[0], ENT_LOG_IO_FAILED);
+    if(!failed && (path_exists(dir) || test_restore_dir(dir) != 0 ||
+                   test_handoff_record(handle, false, false, fileRecords[0], ENT_SYS_NORMAL)))
+        failed = 1;
+
+cleanup:
+    if(handle != NULL)
+    {
+        MSG_ID_T status = ENT_LogCloseHandle(handle);
+        if(!test_close_completed(status))
+            return -1;
+        failed += expect_true(status == ENT_SYS_NORMAL, "first-open recovery handle closes normally");
+    }
+    if(serviceOpen && ENT_LogClose() != ENT_SYS_NORMAL)
+        return -1;
+    if(capture != NULL)
+    {
+        int result = test_finish_capture(capture, savedFd);
+        if(result < 0)
+            return -1;
+        failed += result;
+    }
+    if(!failed)
+    {
+        failed += test_handoff_read(capturePath, stderrRecords, 1, &matches, true);
+        failed += expect_true(matches == 1, "first-open failure must write once to stderr");
+        failed += test_handoff_records(dir, fileRecords, 1);
+    }
+    remove_dir_contents(dir);
+    remove_dir_contents(captureDir);
+    failed += expect_true(!path_exists(dir) && !path_exists(captureDir),
+                          "remove temporary first-open directories");
+    if(!failed)
+        printf("PASS first-open failure: stderr then file recovery\n");
+    return failed;
+}
+
+static int test_log_directory_handoffs(void)
+{
+    int failed = 0;
+    int result;
+    int i;
+    for(i = 0; i < 6; ++i)
+    {
+        result = test_log_directory_handoff((i & 1) != 0, (TEST_HANDOFF_CASE)(i / 2));
+        if(result < 0)
+            return -1;
+        failed += result;
+    }
+    result = test_log_first_open_failure();
+    if(result < 0) return -1;
+    failed += result;
+#ifdef _WIN32
+    {
+        bool dayChanged = false;
+        result = test_log_windows_owner_handoff(&dayChanged);
+        if(result == 0 && dayChanged)
+        {
+            dayChanged = false;
+            result = test_log_windows_owner_handoff(&dayChanged);
+        }
+        if(result < 0) return -1;
+        failed += result;
+        failed += expect_true(!dayChanged, "exercise the same-day owner sharing conflict");
+    }
+#endif
+    return failed;
+}
+
 int main(int argc, char** argv)
 {
     int failures = 0;
     int registryFailures;
+    int handoffFailures;
 
     if(argc == 2 && strcmp(argv[1], "--path-close-contract") == 0)
     {
@@ -3985,6 +4550,10 @@ int main(int argc, char** argv)
     if(argc == 2 && strcmp(argv[1], "--service-registry-order") == 0)
     {
         return test_log_service_registration_order() ? EXIT_FAILURE : EXIT_SUCCESS;
+    }
+    if(argc == 2 && strcmp(argv[1], "--directory-handoff") == 0)
+    {
+        return test_log_directory_handoffs() ? EXIT_FAILURE : EXIT_SUCCESS;
     }
     if(argc != 1)
     {
@@ -4002,6 +4571,12 @@ int main(int argc, char** argv)
         return EXIT_FAILURE;
     }
     failures += registryFailures;
+    handoffFailures = test_log_directory_handoffs();
+    if(handoffFailures < 0)
+    {
+        return EXIT_FAILURE;
+    }
+    failures += handoffFailures;
 
     failures += test_log_rejects_uninitialized_calls();
     failures += test_ctx_completed_io_error_releases_context();
