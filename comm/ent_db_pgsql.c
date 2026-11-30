@@ -442,7 +442,7 @@ static MSG_ID_T iENT_DbPgSQLBindParam(const ENT_DB_PARAM* param,
                 IENT_LOG_ERROR("PgSQL blob parameter data is null.\n");
                 return ENT_DBS_BAD_PARAMS;
             }
-            *paramValue = (char*)param->value.blob.data;
+            *paramValue = (char*)iENT_DbBlobData(param);
             *paramLength = (int)param->value.blob.size;
             *paramFormat = 1;
             return ENT_SYS_NORMAL;
@@ -630,7 +630,16 @@ static MSG_ID_T iENT_DbPgSQLCollectRows(PGconn* pgConn, PGresult* res, SqlResult
 }
 
 #ifdef ENT_DB_PGSQL_RESULT_TEST_HOOKS
-/* Private fixture entry: exercise the actual collector without a connection. */
+/* Private fixture entries: exercise the actual binder and collector without a connection. */
+MSG_ID_T iENT_DbPgSQLTestBindParam(const ENT_DB_PARAM* param,
+                                  char** value,
+                                  char** storage,
+                                  int* length,
+                                  int* format)
+{
+    return iENT_DbPgSQLBindParam(param, value, storage, length, format);
+}
+
 MSG_ID_T iENT_DbPgSQLTestRows(PGresult* res, SqlResultCB userCb, void* userData)
 {
     return iENT_DbPgSQLCollectRows(NULL, res, userCb, userData);

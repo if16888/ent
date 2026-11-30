@@ -141,6 +141,13 @@ static inline int iENT_DbCheckedSizeAdd(size_t left, size_t right, size_t* resul
     return 1;
 }
 
+/* A zero-length BLOB needs a non-NULL address at the backend boundary. */
+static inline const void* iENT_DbBlobData(const ENT_DB_PARAM* param)
+{
+    static const unsigned char empty = 0;
+    return param->value.blob.size == 0 ? &empty : param->value.blob.data;
+}
+
 MSG_ID_T ENT_DbSqliteInit(DB_HANDLE dbHandle);
 MSG_ID_T ENT_DbSqliteClose(DB_HANDLE dbHandle);
 #if ENT_ENABLE_SQLITE && ENT_SQLITE_FOUND

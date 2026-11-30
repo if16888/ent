@@ -375,7 +375,7 @@ static MSG_ID_T iENT_DbSqliteBindParam(sqlite3_stmt* stmt, int index, const ENT_
             }
             rc = sqlite3_bind_blob(stmt,
                                    index,
-                                   param->value.blob.data,
+                                   iENT_DbBlobData(param),
                                    (int)param->value.blob.size,
                                    SQLITE_TRANSIENT);
             break;
