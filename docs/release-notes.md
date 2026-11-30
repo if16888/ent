@@ -33,6 +33,11 @@
   was a string must check for NULL before dereferencing it. Callback storage
   remains borrowed for the callback duration; API signatures and ABI are
   unchanged.
+- SQLite, MySQL and PostgreSQL parameterized reads and writes now bind a
+  zero-length `ENT_DB_PARAM_BLOB_E` as an empty binary value, even when its
+  data pointer is NULL. Callers that used a NULL data pointer and zero-length
+  BLOB to mean SQL NULL must use `ENT_DB_PARAM_NULL_E` instead. Public API
+  signatures and type layouts are unchanged.
 - SQLite parameterized single-statement write callbacks now match the raw
   write contract: report zero when the connection's total change count is
   unchanged (including ordinary DDL and transaction control), otherwise

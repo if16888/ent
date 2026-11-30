@@ -61,6 +61,8 @@ typedef enum ENT_DB_PARAM_TYPE_TAG
     ENT_DB_PARAM_BLOB_E   = 6
 } ENT_DB_PARAM_TYPE;
 
+/* BLOB_E with size 0 denotes an empty BLOB, even when data is NULL.
+ * A nonzero size requires non-NULL data. Use NULL_E for SQL NULL. */
 typedef struct ENT_DB_PARAM_TAG
 {
     ENT_DB_PARAM_TYPE type;

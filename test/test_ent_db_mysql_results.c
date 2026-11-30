@@ -75,6 +75,45 @@ static void result(char** fields, char** rows, long long count, int columns, voi
     (*calls)++;
 }
 
+static int test_blob_params(void)
+{
+    static const unsigned char payload[] = {0x41, 0x00, 0x42};
+    ENT_DB_PARAM params[4] = {0};
+    MYSQL_BIND bind;
+    unsigned long length;
+    ENT_MYSQL_BOOL isNull;
+    size_t i;
+
+    params[0].type = ENT_DB_PARAM_BLOB_E;
+    params[0].value.blob.data = NULL;
+    params[0].value.blob.size = 0;
+    params[1] = params[0];
+    params[1].value.blob.data = payload;
+    params[2] = params[1];
+    params[2].value.blob.size = sizeof(payload);
+    params[3].type = ENT_DB_PARAM_NULL_E;
+
+    for(i = 0; i < sizeof(params) / sizeof(params[0]); i++)
+    {
+        MSG_ID_T status = iENT_DbMySQLBindParam(&params[i], &bind, &length, &isNull,
+                                               NULL, NULL, NULL);
+        if(status != ENT_SYS_NORMAL ||
+           (i < 3 && (bind.buffer_type != MYSQL_TYPE_BLOB || bind.buffer == NULL ||
+                      length != params[i].value.blob.size || bind.buffer_length != length ||
+                      bind.length != &length || isNull != 0 || bind.is_null != NULL)) ||
+           (i == 2 && (bind.buffer != payload || memcmp(bind.buffer, payload, sizeof(payload)) != 0)) ||
+           (i == 3 && (bind.buffer_type != MYSQL_TYPE_NULL || bind.buffer != NULL ||
+                       length != 0 || bind.buffer_length != 0 || bind.length != NULL ||
+                       isNull != 1 || bind.is_null != &isNull)))
+        {
+            fprintf(stderr, "MySQL BLOB parameter case %zu failed (status=%d)\n", i + 1, status);
+            return 0;
+        }
+    }
+    puts("MySQL offline BLOB parameter binding and SQL NULL: PASS");
+    return 1;
+}
+
 int main(void)
 {
     static const struct
@@ -116,5 +155,5 @@ int main(void)
             return 1;
         }
     }
-    return 0;
+    return test_blob_params() ? 0 : 1;
 }

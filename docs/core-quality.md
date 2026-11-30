@@ -10,7 +10,9 @@ behavior or every possible concurrent interleaving.
   `ENT_DBS_BAD_PARAMS`, before opening or executing a backend query. Numeric
   payload sizes count toward the aggregate; SQL text and backend engine memory
   are outside this budget. Backend limits can be lower. Use `NULL_E` for SQL
-  NULL; a NULL `TEXT_E` pointer is invalid on all backends.
+  NULL; a NULL `TEXT_E` pointer is invalid on all backends. A zero-length
+  `BLOB_E` denotes an empty binary value even if its data pointer is NULL.
+  Nonzero blob lengths require a non-NULL data pointer.
 - Materialized database results have a 1,048,576-cell, 64 MiB field-payload
   limit, including terminators, and a 16 MiB per-field limit. Budget rejection
   returns `ENT_DBS_ALLOC_FAILED` without invoking the result callback. These

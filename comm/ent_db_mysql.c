@@ -215,7 +215,7 @@ static MSG_ID_T iENT_DbMySQLBindParam(const ENT_DB_PARAM* param,
                 return ENT_DBS_BAD_PARAMS;
             }
             bind->buffer_type = MYSQL_TYPE_BLOB;
-            bind->buffer = (void*)param->value.blob.data;
+            bind->buffer = (void*)iENT_DbBlobData(param);
             *length = (unsigned long)param->value.blob.size;
             bind->buffer_length = *length;
             bind->length = length;

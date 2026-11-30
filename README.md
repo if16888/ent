@@ -515,6 +515,11 @@ SQLite 的 `ENT_DbReadParams` 和 `ENT_DbWriteParams` 每次接受一条可准�
 不进入参数绑定、语句步进或业务回调。需要执行多项操作的调用方，应将每项合法语句
 分别调用，必要时自行按现有事务约定管理。raw API 和其他后端的既有行为不变。
 
+三种数据库后端的参数化读写均将 `ENT_DB_PARAM_BLOB_E` 的长度 0 视为空 BLOB，
+无论 `value.blob.data` 是否为 NULL。非零长度仍要求有效数据指针。需要绑定 SQL NULL
+时应使用 `ENT_DB_PARAM_NULL_E`；此前以 NULL 数据指针和零长度 BLOB 表示 SQL NULL
+的调用方应改用该类型。公开接口签名及结构布局不变。
+
 #### 数据库结果回调约定
 
 读取回调中的 SQL NULL 以空指针表示，空文本以非空指针指向长度为 0 的字符串表示。

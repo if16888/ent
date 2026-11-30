@@ -71,6 +71,15 @@ static ENT_DB_PARAM param_null(void)
     return p;
 }
 
+static ENT_DB_PARAM param_blob(const void* data, size_t size)
+{
+    ENT_DB_PARAM p = {0};
+    p.type = ENT_DB_PARAM_BLOB_E;
+    p.value.blob.data = data;
+    p.value.blob.size = size;
+    return p;
+}
+
 static int same_text(const char* value, const char* expected)
 {
     return value != NULL && strcmp(value, expected) == 0;
@@ -96,6 +105,97 @@ static void capture_null(char** fields, char** rows, long long count,
         same_text(fields[0], "null_value") && same_text(fields[1], "empty_value") &&
         same_text(fields[2], "text_value") && rows[0] == NULL &&
         same_text(rows[1], "") && same_text(rows[2], "alpha");
+}
+
+typedef struct
+{
+    int calls;
+    int valid;
+    const char* type;
+    const char* bytes;
+    const char* hex;
+} BLOB_CAPTURE;
+
+static void capture_blob(char** fields, char** rows, long long count,
+                         int columns, void* data)
+{
+    BLOB_CAPTURE* got = (BLOB_CAPTURE*)data;
+    got->calls++;
+    got->valid = fields != NULL && rows != NULL && count == 1 && columns == 3 &&
+        same_text(fields[0], "value_type") && same_text(fields[1], "value_bytes") &&
+        same_text(fields[2], "value_hex") && same_text(rows[0], got->type) &&
+        (got->bytes == NULL ? rows[1] == NULL : same_text(rows[1], got->bytes)) &&
+        same_text(rows[2], got->hex);
+}
+
+static int read_blob_expect(DB_HANDLE db, const char* sql, const ENT_DB_PARAM* param,
+                            const char* type, const char* bytes, const char* hex)
+{
+    BLOB_CAPTURE got = {0, 0, type, bytes, hex};
+    MSG_ID_T sts = ENT_DbReadParams(db, sql, param, 1, capture_blob, &got);
+    if(sts != ENT_SYS_NORMAL || got.calls != 1 || !got.valid)
+    {
+        fprintf(stderr, "SQLite BLOB read failed: %s (status=%d calls=%d expected=%s)\n",
+                sql, sts, got.calls, type);
+        return 0;
+    }
+    return 1;
+}
+
+static int test_blob_params(DB_HANDLE db)
+{
+    static const unsigned char payload[] = {0x41, 0x00, 0x42};
+    static const struct
+    {
+        const char* type;
+        const char* bytes;
+        const char* hex;
+    } expected[] = {
+        {"blob", "0", ""},
+        {"blob", "0", ""},
+        {"blob", "3", "410042"},
+        {"null", NULL, ""}
+    };
+    static const char storedSql[] =
+        "SELECT typeof(val) AS value_type, length(val) AS value_bytes, "
+        "hex(val) AS value_hex FROM blob_items WHERE id=?";
+    static const char directSql[] =
+        "SELECT typeof(?1) AS value_type, length(?1) AS value_bytes, "
+        "hex(?1) AS value_hex";
+    ENT_DB_PARAM values[4];
+    ENT_DB_PARAM params[2];
+    size_t i;
+
+    values[0] = param_blob(NULL, 0);
+    values[1] = param_blob(payload, 0);
+    values[2] = param_blob(payload, sizeof(payload));
+    values[3] = param_null();
+
+    if(!write_expect(db, "CREATE TABLE blob_items(id INTEGER PRIMARY KEY, val BLOB)",
+                     NULL, 0, 0))
+        return 0;
+
+    for(i = 0; i < sizeof(expected) / sizeof(expected[0]); i++)
+    {
+        params[0] = param_int((int)i + 1);
+        params[1] = values[i];
+        if(!write_expect(db, "INSERT INTO blob_items(id,val) VALUES (?,?)", params, 2, 1))
+            return 0;
+    }
+    for(i = 0; i < sizeof(expected) / sizeof(expected[0]); i++)
+    {
+        params[0] = param_int((int)i + 1);
+        if(!read_blob_expect(db, storedSql, &params[0],
+                             expected[i].type, expected[i].bytes, expected[i].hex) ||
+           !read_blob_expect(db, directSql, &values[i],
+                             expected[i].type, expected[i].bytes, expected[i].hex))
+        {
+            fprintf(stderr, "SQLite BLOB parameter case %zu failed\n", i + 1);
+            return 0;
+        }
+    }
+    puts("SQLite offline BLOB parameter types, lengths, payloads and SQL NULL: PASS");
+    return 1;
 }
 
 static int test_counts_and_transactions(void)
@@ -156,6 +256,7 @@ static int test_counts_and_transactions(void)
         fprintf(stderr, "SQLite NULL/empty/text callback result failed\n");
         goto CLEANUP;
     }
+    if(!test_blob_params(db)) goto CLEANUP;
 
     status = EXIT_SUCCESS;
 CLEANUP:
