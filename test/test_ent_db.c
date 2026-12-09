@@ -292,10 +292,20 @@ static int prepare_temp_db_path(char* db_path, size_t db_path_len)
 
 static void cleanup_temp_db_path(const char* db_path)
 {
+    char sidecar[600];
+
 #ifdef _WIN32
     DeleteFileA(db_path);
+    snprintf(sidecar, sizeof(sidecar), "%s-wal", db_path);
+    DeleteFileA(sidecar);
+    snprintf(sidecar, sizeof(sidecar), "%s-shm", db_path);
+    DeleteFileA(sidecar);
 #else
     unlink(db_path);
+    snprintf(sidecar, sizeof(sidecar), "%s-wal", db_path);
+    unlink(sidecar);
+    snprintf(sidecar, sizeof(sidecar), "%s-shm", db_path);
+    unlink(sidecar);
 #endif
 }
 
@@ -1709,6 +1719,272 @@ static int test_pgsql_roundtrip_if_configured(void)
 }
 #endif
 
+typedef struct DB_TEXT_CAPTURE
+{
+    int called;
+    char text[128];
+} DB_TEXT_CAPTURE;
+
+static void capture_first_text(char** fields, char** row_res, long long row_num,
+                               int column_num, void* user_data)
+{
+    DB_TEXT_CAPTURE* capture = (DB_TEXT_CAPTURE*)user_data;
+    (void)fields;
+    (void)row_num;
+    if(capture == NULL || row_res == NULL || column_num <= 0 || row_res[0] == NULL)
+    {
+        return;
+    }
+    capture->called++;
+    snprintf(capture->text, sizeof(capture->text), "%s", row_res[0]);
+}
+
+static int read_text(DB_HANDLE db_handle, const char* sql, char* out, size_t out_size)
+{
+    DB_TEXT_CAPTURE capture;
+    memset(&capture, 0, sizeof(capture));
+    if(ENT_DbRead(db_handle, sql, capture_first_text, &capture) != ENT_SYS_NORMAL ||
+       capture.called == 0 || out == NULL || out_size == 0)
+    {
+        return 1;
+    }
+    snprintf(out, out_size, "%s", capture.text);
+    return 0;
+}
+
+static int test_sqlite_transaction_commit_and_rollback(void)
+{
+#if !ENT_ENABLE_SQLITE || !ENT_SQLITE_FOUND
+    return 0;
+#else
+    char db_path[512];
+    char value[64];
+    DB_HANDLE db_handle = NULL;
+    int rc = 1;
+
+    memset(db_path, 0, sizeof(db_path));
+    if(prepare_temp_db_path(db_path, sizeof(db_path)) != 0)
+    {
+        return 1;
+    }
+    if(reset_db_service() != ENT_SYS_NORMAL ||
+       ENT_DbInitHandle(&db_handle, SQLITE_TYPE, NULL, db_path, NULL, NULL, 0) != ENT_SYS_NORMAL ||
+       ENT_DbWrite(db_handle, "CREATE TABLE test_user(id INTEGER PRIMARY KEY, name TEXT NOT NULL);", NULL, NULL) != ENT_SYS_NORMAL)
+    {
+        goto CLEANUP;
+    }
+
+    if(expect_true(ENT_DbBegin(db_handle, ENT_DB_TXN_IMMEDIATE_E) == ENT_SYS_NORMAL,
+                   "ENT_DbBegin should start an immediate SQLite transaction") != 0 ||
+       expect_true(ENT_DbBegin(db_handle, ENT_DB_TXN_DEFERRED_E) == ENT_DBS_IN_USE,
+                   "ENT_DbBegin should reject a nested transaction") != 0 ||
+       expect_true(ENT_DbWrite(db_handle, "INSERT INTO test_user(name) VALUES('alice');", NULL, NULL) == ENT_SYS_NORMAL,
+                   "ENT_DbWrite should run inside a transaction") != 0 ||
+       expect_true(ENT_DbCommit(db_handle) == ENT_SYS_NORMAL,
+                   "ENT_DbCommit should commit a SQLite transaction") != 0)
+    {
+        goto CLEANUP;
+    }
+
+    if(read_text(db_handle, "SELECT CAST(COUNT(*) AS TEXT) FROM test_user;", value, sizeof(value)) != 0 ||
+       expect_true(strcmp(value, "1") == 0, "committed transaction should retain one row") != 0)
+    {
+        goto CLEANUP;
+    }
+
+    if(expect_true(ENT_DbBegin(db_handle, ENT_DB_TXN_DEFERRED_E) == ENT_SYS_NORMAL,
+                   "ENT_DbBegin should start a deferred transaction") != 0 ||
+       expect_true(ENT_DbWrite(db_handle, "INSERT INTO test_user(name) VALUES('bob');", NULL, NULL) == ENT_SYS_NORMAL,
+                   "ENT_DbWrite should run inside a deferred transaction") != 0 ||
+       expect_true(ENT_DbRollback(db_handle) == ENT_SYS_NORMAL,
+                   "ENT_DbRollback should roll back a SQLite transaction") != 0)
+    {
+        goto CLEANUP;
+    }
+
+    if(read_text(db_handle, "SELECT CAST(COUNT(*) AS TEXT) FROM test_user;", value, sizeof(value)) != 0 ||
+       expect_true(strcmp(value, "1") == 0, "rolled back transaction should discard its row") != 0 ||
+       expect_true(ENT_DbCommit(db_handle) == ENT_DBS_IN_USE,
+                   "ENT_DbCommit should reject a handle without an active transaction") != 0 ||
+       expect_true(ENT_DbRollback(db_handle) == ENT_DBS_IN_USE,
+                   "ENT_DbRollback should reject a handle without an active transaction") != 0 ||
+       expect_true(ENT_DbBegin(db_handle, (ENT_DB_TXN_MODE)99) == ENT_DBS_BAD_ARGUMENT,
+                   "ENT_DbBegin should reject an invalid transaction mode") != 0)
+    {
+        goto CLEANUP;
+    }
+    rc = 0;
+
+CLEANUP:
+    if(db_handle != NULL)
+    {
+        ENT_DbCloseHandle(&db_handle);
+    }
+    ENT_DbClose();
+    cleanup_temp_db_path(db_path);
+    return rc;
+#endif
+}
+
+static int test_sqlite_transaction_close_rolls_back(void)
+{
+#if !ENT_ENABLE_SQLITE || !ENT_SQLITE_FOUND
+    return 0;
+#else
+    char db_path[512];
+    char value[64];
+    DB_HANDLE db_handle = NULL;
+    int rc = 1;
+
+    memset(db_path, 0, sizeof(db_path));
+    if(prepare_temp_db_path(db_path, sizeof(db_path)) != 0)
+    {
+        return 1;
+    }
+    if(reset_db_service() != ENT_SYS_NORMAL ||
+       ENT_DbInitHandle(&db_handle, SQLITE_TYPE, NULL, db_path, NULL, NULL, 0) != ENT_SYS_NORMAL ||
+       ENT_DbWrite(db_handle, "CREATE TABLE test_user(id INTEGER PRIMARY KEY, name TEXT NOT NULL);", NULL, NULL) != ENT_SYS_NORMAL ||
+       ENT_DbBegin(db_handle, ENT_DB_TXN_IMMEDIATE_E) != ENT_SYS_NORMAL ||
+       ENT_DbWrite(db_handle, "INSERT INTO test_user(name) VALUES('discarded');", NULL, NULL) != ENT_SYS_NORMAL)
+    {
+        goto CLEANUP;
+    }
+    if(expect_true(ENT_DbCloseHandle(&db_handle) == ENT_SYS_NORMAL,
+                   "ENT_DbCloseHandle should roll back and close an active transaction") != 0 ||
+       expect_true(db_handle == NULL, "ENT_DbCloseHandle should clear the closed handle") != 0 ||
+       ENT_DbInitHandle(&db_handle, SQLITE_TYPE, NULL, db_path, NULL, NULL, 0) != ENT_SYS_NORMAL)
+    {
+        goto CLEANUP;
+    }
+    if(read_text(db_handle, "SELECT CAST(COUNT(*) AS TEXT) FROM test_user;", value, sizeof(value)) != 0 ||
+       expect_true(strcmp(value, "0") == 0, "close should roll back the uncommitted row") != 0)
+    {
+        goto CLEANUP;
+    }
+    rc = 0;
+
+CLEANUP:
+    if(db_handle != NULL)
+    {
+        ENT_DbCloseHandle(&db_handle);
+    }
+    ENT_DbClose();
+    cleanup_temp_db_path(db_path);
+    return rc;
+#endif
+}
+
+static int test_sqlite_options_apply_and_validate(void)
+{
+#if !ENT_ENABLE_SQLITE || !ENT_SQLITE_FOUND
+    return 0;
+#else
+    char db_path[512];
+    char value[64];
+    DB_HANDLE db_handle = NULL;
+    ENT_DB_SQLITE_OPTIONS options;
+    int rc = 1;
+
+    memset(db_path, 0, sizeof(db_path));
+    if(prepare_temp_db_path(db_path, sizeof(db_path)) != 0)
+    {
+        return 1;
+    }
+    if(reset_db_service() != ENT_SYS_NORMAL ||
+       ENT_DbInitHandle(&db_handle, SQLITE_TYPE, NULL, db_path, NULL, NULL, 0) != ENT_SYS_NORMAL)
+    {
+        goto CLEANUP;
+    }
+
+    memset(&options, 0, sizeof(options));
+    options.structSize = sizeof(options);
+    options.journalMode = ENT_DB_SQLITE_JOURNAL_WAL_E;
+    options.synchronous = ENT_DB_SQLITE_SYNC_NORMAL_E;
+    options.tempStore = ENT_DB_SQLITE_TEMP_MEMORY_E;
+    options.busyTimeoutMs = 2500;
+    options.foreignKeys = 1;
+    options.cacheSizeKib = -4096;
+    if(expect_true(ENT_DbSqliteApplyOptions(db_handle, &options) == ENT_SYS_NORMAL,
+                   "ENT_DbSqliteApplyOptions should apply SQLite session options") != 0)
+    {
+        goto CLEANUP;
+    }
+
+    if(read_text(db_handle, "PRAGMA journal_mode;", value, sizeof(value)) != 0 ||
+       expect_true(strcmp(value, "wal") == 0, "journal_mode should be WAL") != 0 ||
+       read_text(db_handle, "PRAGMA synchronous;", value, sizeof(value)) != 0 ||
+       expect_true(strcmp(value, "1") == 0, "synchronous should be NORMAL") != 0 ||
+       read_text(db_handle, "PRAGMA temp_store;", value, sizeof(value)) != 0 ||
+       expect_true(strcmp(value, "2") == 0, "temp_store should be MEMORY") != 0 ||
+       read_text(db_handle, "PRAGMA foreign_keys;", value, sizeof(value)) != 0 ||
+       expect_true(strcmp(value, "1") == 0, "foreign_keys should be ON") != 0 ||
+       read_text(db_handle, "PRAGMA cache_size;", value, sizeof(value)) != 0 ||
+       expect_true(strcmp(value, "-4096") == 0, "cache_size should be -4096") != 0)
+    {
+        goto CLEANUP;
+    }
+
+    options.journalMode = ENT_DB_SQLITE_JOURNAL_DELETE_E;
+    options.synchronous = ENT_DB_SQLITE_OPTION_UNSET;
+    options.tempStore = ENT_DB_SQLITE_OPTION_UNSET;
+    options.busyTimeoutMs = ENT_DB_SQLITE_OPTION_UNSET;
+    options.foreignKeys = ENT_DB_SQLITE_OPTION_UNSET;
+    options.cacheSizeKib = ENT_DB_SQLITE_OPTION_UNSET;
+    if(expect_true(ENT_DbSqliteApplyOptions(db_handle, &options) == ENT_SYS_NORMAL,
+                   "ENT_DbSqliteApplyOptions should allow returning to DELETE journal mode") != 0 ||
+       read_text(db_handle, "PRAGMA journal_mode;", value, sizeof(value)) != 0 ||
+       expect_true(strcmp(value, "delete") == 0, "journal_mode should return to delete") != 0)
+    {
+        goto CLEANUP;
+    }
+
+    options.structSize = 0;
+    if(expect_true(ENT_DbSqliteApplyOptions(db_handle, &options) == ENT_DBS_BAD_PARAMS,
+                   "ENT_DbSqliteApplyOptions should reject an invalid struct size") != 0)
+    {
+        goto CLEANUP;
+    }
+    options.structSize = sizeof(options);
+    options.journalMode = 99;
+    if(expect_true(ENT_DbSqliteApplyOptions(db_handle, &options) == ENT_DBS_BAD_PARAMS,
+                   "ENT_DbSqliteApplyOptions should reject an invalid journal mode") != 0)
+    {
+        goto CLEANUP;
+    }
+    if(expect_true(ENT_DbSqliteApplyOptions(db_handle, NULL) == ENT_DBS_BAD_ARGUMENT,
+                   "ENT_DbSqliteApplyOptions should reject a NULL options pointer") != 0 ||
+       expect_true(ENT_DbSqliteApplyOptions(NULL, &options) == ENT_DBS_BAD_ARGUMENT,
+                   "ENT_DbSqliteApplyOptions should reject a NULL handle") != 0)
+    {
+        goto CLEANUP;
+    }
+
+    if(expect_true(ENT_DbBegin(db_handle, ENT_DB_TXN_IMMEDIATE_E) == ENT_SYS_NORMAL,
+                   "transaction setup for options test should succeed") != 0)
+    {
+        goto CLEANUP;
+    }
+    options.journalMode = ENT_DB_SQLITE_JOURNAL_WAL_E;
+    if(expect_true(ENT_DbSqliteApplyOptions(db_handle, &options) == ENT_DBS_IN_USE,
+                   "ENT_DbSqliteApplyOptions should reject a live transaction") != 0 ||
+       expect_true(ENT_DbRollback(db_handle) == ENT_SYS_NORMAL,
+                   "transaction cleanup for options test should succeed") != 0)
+    {
+        goto CLEANUP;
+    }
+    rc = 0;
+
+CLEANUP:
+    if(db_handle != NULL)
+    {
+        ENT_DbCloseHandle(&db_handle);
+    }
+    ENT_DbClose();
+    cleanup_temp_db_path(db_path);
+    return rc;
+#endif
+}
+
 int main(void)
 {
     if(test_db_init_handle_rejects_uninitialized_service() != 0)
@@ -1767,6 +2043,21 @@ int main(void)
     }
 
     if(test_sqlite_read_rejects_callback_without_user_data() != 0)
+    {
+        return 1;
+    }
+
+    if(test_sqlite_transaction_commit_and_rollback() != 0)
+    {
+        return 1;
+    }
+
+    if(test_sqlite_transaction_close_rolls_back() != 0)
+    {
+        return 1;
+    }
+
+    if(test_sqlite_options_apply_and_validate() != 0)
     {
         return 1;
     }

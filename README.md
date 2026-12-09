@@ -409,7 +409,7 @@ int main(void)
 
 对外可以这样理解：
 
-- `ACTIVE`：允许 `open/read/write/readParams/writeParams`
+- `ACTIVE`：允许 `open/read/write/readParams/writeParams/begin/commit/rollback/sqliteOptions`
 - `CLOSING`：拒绝新的 DB 操作进入，并等待在途操作退出
 - `CLOSED`：句柄已经失效，不可再复用
 
@@ -420,6 +420,10 @@ int main(void)
 - `ENT_DbWrite`
 - `ENT_DbReadParams`
 - `ENT_DbWriteParams`
+- `ENT_DbBegin`
+- `ENT_DbCommit`
+- `ENT_DbRollback`
+- `ENT_DbSqliteApplyOptions`
 - `ENT_DbCloseHandle`
 - `iENT_DbReInit`
 
@@ -532,6 +536,39 @@ SQLite 参数化单语句写入的完成回调与普通 raw 写入的受影响�
 的直接影响行数，不再让上述普通控制语句继承前条 DML 的行数。回调的字段名和结果矩阵
 均为 NULL、列数为 0；事务内的 DML 行数在语句执行时报告，不因之后的回滚而追溯改变。
 
+#### 事务与 SQLite 会话选项
+
+`ENT_DbBegin()` / `ENT_DbCommit()` / `ENT_DbRollback()` 提供跨后端的显式事务边界：
+
+- SQLite 映射为 `BEGIN`、`BEGIN IMMEDIATE`、`BEGIN EXCLUSIVE`
+- MySQL 使用 `START TRANSACTION`
+- PostgreSQL 使用 `BEGIN`
+- 嵌套 `Begin` 返回 `ENT_DBS_IN_USE`
+- 没有活动事务时调用 `Commit/Rollback` 返回 `ENT_DBS_IN_USE`
+- `Commit/Rollback` 失败时事务保持活动，调用方可以重试或显式回滚
+- `ENT_DbCloseHandle()` 会在关闭连接前尝试回滚活动事务
+
+事务范围由调用方串行化；ent 不替调用方隔离同一 handle 上的并发事务操作。
+不要混用 raw `BEGIN/COMMIT/ROLLBACK` 和这组 API；ent 只跟踪由 `ENT_DbBegin()`
+开启的事务。
+
+`ENT_DbSqliteApplyOptions()` 用于 SQLite 文件库的会话设置：
+
+```c
+ENT_DB_SQLITE_OPTIONS options = {0};
+options.structSize = sizeof(options);
+options.journalMode = ENT_DB_SQLITE_JOURNAL_WAL_E;
+options.synchronous = ENT_DB_SQLITE_SYNC_NORMAL_E;
+options.busyTimeoutMs = 3000;
+options.foreignKeys = 1;
+ENT_DbSqliteApplyOptions(handle, &options);
+```
+
+未设置的字段使用 `ENT_DB_SQLITE_OPTION_UNSET`。事务活动期间返回
+`ENT_DBS_IN_USE`；非 SQLite handle 返回 `ENT_DBS_UNSUPPORTED`；PRAGMA 失败返回
+`ENT_DBS_EXEC_FAILED`。选项按调用顺序应用，失败前已经生效的设置不会回滚。
+`journal_mode` 最后应用并校验实际返回值，因此内存库请求 WAL 会按失败处理。
+
 #### 推荐使用原则
 
 如果你把 `ent` DB 模块作为公共组件使用，建议遵循这些原则：
@@ -549,6 +586,9 @@ SQLite 参数化单语句写入的完成回调与普通 raw 写入的受影响�
 - `ENT_DbCloseHandle()` 在 active read 未退出时必须等待
 - 句柄进入 `CLOSING` 后，新的 `open/read/readParams/close` 必须返回 `ENT_DBS_IN_USE`
 - `iENT_DbReInit()` 在 active read 未退出时必须返回 `ENT_DBS_IN_USE`
+- 事务提交保留写入、回滚丢弃写入、close 自动回滚未提交事务
+- SQLite journal/synchronous/temp_store/foreign_keys/cache_size 选项可查询验证
+- 事务活动期间应用 SQLite 会话选项必须返回 `ENT_DBS_IN_USE`
 
 ### 11.2 Log 并发与生命周期语义
 
