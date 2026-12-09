@@ -557,6 +557,10 @@ SQLite 参数化单语句写入的完成回调与普通 raw 写入的受影响�
 ```c
 ENT_DB_SQLITE_OPTIONS options = {0};
 options.structSize = sizeof(options);
+options.fields = ENT_DB_SQLITE_OPT_JOURNAL_MODE |
+                 ENT_DB_SQLITE_OPT_SYNCHRONOUS |
+                 ENT_DB_SQLITE_OPT_BUSY_TIMEOUT |
+                 ENT_DB_SQLITE_OPT_FOREIGN_KEYS;
 options.journalMode = ENT_DB_SQLITE_JOURNAL_WAL_E;
 options.synchronous = ENT_DB_SQLITE_SYNC_NORMAL_E;
 options.busyTimeoutMs = 3000;
@@ -564,10 +568,10 @@ options.foreignKeys = 1;
 ENT_DbSqliteApplyOptions(handle, &options);
 ```
 
-未设置的字段使用 `ENT_DB_SQLITE_OPTION_UNSET`。事务活动期间返回
-`ENT_DBS_IN_USE`；非 SQLite handle 返回 `ENT_DBS_UNSUPPORTED`；PRAGMA 失败返回
-`ENT_DBS_EXEC_FAILED`。选项按调用顺序应用，失败前已经生效的设置不会回滚。
-`journal_mode` 最后应用并校验实际返回值，因此内存库请求 WAL 会按失败处理。
+`fields` 的每个 bit 对应一个字段；未被选中的字段不会读取，选中的 `0` 是有效设置。
+事务活动期间返回 `ENT_DBS_IN_USE`；非 SQLite handle 返回 `ENT_DBS_UNSUPPORTED`；
+PRAGMA 失败返回 `ENT_DBS_EXEC_FAILED`。选项按调用顺序应用，失败前已经生效的设置
+不会回滚。`journal_mode` 最后应用并校验实际返回值，因此内存库请求 WAL 会按失败处理。
 
 #### 推荐使用原则
 

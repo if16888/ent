@@ -115,15 +115,23 @@ typedef enum ENT_DB_SQLITE_TEMP_STORE_TAG
     ENT_DB_SQLITE_TEMP_MEMORY_E  = 2
 } ENT_DB_SQLITE_TEMP_STORE;
 
-/* Sentinel for "leave this option unchanged" in ENT_DB_SQLITE_OPTIONS. */
-#define ENT_DB_SQLITE_OPTION_UNSET (-2147483647 - 1)
+/* Apply only the fields selected by fields. A selected zero is a real
+ * setting (for example synchronous=OFF), not an "unset" marker. */
+#define ENT_DB_SQLITE_OPT_JOURNAL_MODE (1u << 0)
+#define ENT_DB_SQLITE_OPT_SYNCHRONOUS  (1u << 1)
+#define ENT_DB_SQLITE_OPT_TEMP_STORE   (1u << 2)
+#define ENT_DB_SQLITE_OPT_BUSY_TIMEOUT (1u << 3)
+#define ENT_DB_SQLITE_OPT_FOREIGN_KEYS (1u << 4)
+#define ENT_DB_SQLITE_OPT_CACHE_SIZE   (1u << 5)
+#define ENT_DB_SQLITE_OPT_ALL          ((1u << 6) - 1u)
 
-/* Apply only the fields that are not ENT_DB_SQLITE_OPTION_UNSET. structSize
- * must be sizeof(ENT_DB_SQLITE_OPTIONS). Options are applied outside a
- * transaction; a partial failure can leave earlier options applied. */
+/* Apply only the fields whose bit is set in fields. structSize must be
+ * sizeof(ENT_DB_SQLITE_OPTIONS). Options are applied outside a transaction;
+ * a partial failure can leave earlier options applied. */
 typedef struct ENT_DB_SQLITE_OPTIONS_TAG
 {
     unsigned int structSize;
+    unsigned int fields;
     int journalMode;
     int synchronous;
     int tempStore;

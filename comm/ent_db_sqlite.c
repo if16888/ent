@@ -750,6 +750,7 @@ MSG_ID_T iENT_DbSqliteApplyOptions(DB_CFG* dbCfg, const ENT_DB_SQLITE_OPTIONS* o
     char sql[96];
     sqlite3* dbHandle;
     MSG_ID_T sts = ENT_SYS_NORMAL;
+    unsigned int fields;
 
     if(dbCfg == NULL || options == NULL)
     {
@@ -759,16 +760,18 @@ MSG_ID_T iENT_DbSqliteApplyOptions(DB_CFG* dbCfg, const ENT_DB_SQLITE_OPTIONS* o
     {
         return ENT_DBS_BAD_PARAMS;
     }
-    if((options->busyTimeoutMs != ENT_DB_SQLITE_OPTION_UNSET && options->busyTimeoutMs < 0) ||
-       (options->foreignKeys != ENT_DB_SQLITE_OPTION_UNSET &&
+    fields = options->fields;
+    if((fields & ~ENT_DB_SQLITE_OPT_ALL) != 0 ||
+       ((fields & ENT_DB_SQLITE_OPT_BUSY_TIMEOUT) && options->busyTimeoutMs < 0) ||
+       ((fields & ENT_DB_SQLITE_OPT_FOREIGN_KEYS) &&
         options->foreignKeys != 0 && options->foreignKeys != 1) ||
-       (options->tempStore != ENT_DB_SQLITE_OPTION_UNSET &&
+       ((fields & ENT_DB_SQLITE_OPT_TEMP_STORE) &&
         (options->tempStore < ENT_DB_SQLITE_TEMP_DEFAULT_E ||
          options->tempStore > ENT_DB_SQLITE_TEMP_MEMORY_E)) ||
-       (options->synchronous != ENT_DB_SQLITE_OPTION_UNSET &&
+       ((fields & ENT_DB_SQLITE_OPT_SYNCHRONOUS) &&
         (options->synchronous < ENT_DB_SQLITE_SYNC_OFF_E ||
          options->synchronous > ENT_DB_SQLITE_SYNC_EXTRA_E)) ||
-       (options->journalMode != ENT_DB_SQLITE_OPTION_UNSET &&
+       ((fields & ENT_DB_SQLITE_OPT_JOURNAL_MODE) &&
         (options->journalMode < ENT_DB_SQLITE_JOURNAL_DELETE_E ||
          options->journalMode > ENT_DB_SQLITE_JOURNAL_OFF_E)))
     {
@@ -780,34 +783,34 @@ MSG_ID_T iENT_DbSqliteApplyOptions(DB_CFG* dbCfg, const ENT_DB_SQLITE_OPTIONS* o
     }
     dbHandle = dbCfg->dbInstance.sqlite;
 
-    if(options->busyTimeoutMs != ENT_DB_SQLITE_OPTION_UNSET)
+    if(fields & ENT_DB_SQLITE_OPT_BUSY_TIMEOUT)
     {
         sqlite3_busy_timeout(dbHandle, options->busyTimeoutMs);
     }
-    if(options->foreignKeys != ENT_DB_SQLITE_OPTION_UNSET)
+    if(fields & ENT_DB_SQLITE_OPT_FOREIGN_KEYS)
     {
         snprintf(sql, sizeof(sql), "PRAGMA foreign_keys=%d;", options->foreignKeys);
         if((sts = iENT_DbSqliteExecPragma(dbHandle, sql)) != ENT_SYS_NORMAL) return sts;
     }
-    if(options->tempStore != ENT_DB_SQLITE_OPTION_UNSET)
+    if(fields & ENT_DB_SQLITE_OPT_TEMP_STORE)
     {
         snprintf(sql, sizeof(sql), "PRAGMA temp_store=%d;", options->tempStore);
         if((sts = iENT_DbSqliteExecPragma(dbHandle, sql)) != ENT_SYS_NORMAL) return sts;
     }
-    if(options->synchronous != ENT_DB_SQLITE_OPTION_UNSET)
+    if(fields & ENT_DB_SQLITE_OPT_SYNCHRONOUS)
     {
         snprintf(sql, sizeof(sql), "PRAGMA synchronous=%d;", options->synchronous);
         if((sts = iENT_DbSqliteExecPragma(dbHandle, sql)) != ENT_SYS_NORMAL) return sts;
     }
-    if(options->cacheSizeKib != ENT_DB_SQLITE_OPTION_UNSET)
+    if(fields & ENT_DB_SQLITE_OPT_CACHE_SIZE)
     {
         snprintf(sql, sizeof(sql), "PRAGMA cache_size=%d;", options->cacheSizeKib);
         if((sts = iENT_DbSqliteExecPragma(dbHandle, sql)) != ENT_SYS_NORMAL) return sts;
     }
-    if(options->journalMode != ENT_DB_SQLITE_OPTION_UNSET)
+    if(fields & ENT_DB_SQLITE_OPT_JOURNAL_MODE)
     {
         return iENT_DbSqliteApplyJournalMode(dbHandle, journalNames[options->journalMode]);
     }
-    return ENT_SYS_NORMAL;
+    return sts;
 }
 #endif
