@@ -46,6 +46,9 @@ static MSG_ID_T iENT_DbBackendUnsupported(DB_TYPE dbType)
     return ENT_DBS_UNSUPPORTED;
 }
 
+static MSG_ID_T iENT_DbWriteLocked(DB_CFG* dbCfg, const char* sql,
+                                    SqlResultCB sqlCb, void* userData);
+
 static const char* iENT_DbHandleStateName(DB_HANDLE_STATE_E state)
 {
     switch(state)
@@ -409,18 +412,21 @@ MSG_ID_T  iENT_DbReInit(DB_HANDLE dbHandle,
     }
 
     iENT_DbLifecycleLock(dbCfg);
-    if(dbCfg->handleState != ENT_DB_HANDLE_ACTIVE_E || !dbCfg->isInit || dbCfg->activeOps > 0)
+    if(dbCfg->handleState != ENT_DB_HANDLE_ACTIVE_E || !dbCfg->isInit ||
+       dbCfg->activeOps > 0 || dbCfg->txnActive)
     {
         DB_HANDLE_STATE_E state = dbCfg->handleState;
         bool isInit = dbCfg->isInit;
         long activeOps = dbCfg->activeOps;
+        int txnActive = dbCfg->txnActive;
         iENT_DbLifecycleUnlock(dbCfg);
         iENT_DbGlobalUnlock();
-        IENT_LOG_WARN("Database handle cannot reinit in state[%s], initialized[%d], activeOps[%ld].\n",
+        IENT_LOG_WARN("Database handle cannot reinit in state[%s], initialized[%d], activeOps[%ld], txnActive[%d].\n",
                       iENT_DbHandleStateName(state),
                       isInit ? 1 : 0,
-                      activeOps);
-        if(state == ENT_DB_HANDLE_CLOSING_E || activeOps > 0)
+                      activeOps,
+                      txnActive);
+        if(state == ENT_DB_HANDLE_CLOSING_E || activeOps > 0 || txnActive)
         {
             return ENT_DBS_IN_USE;
         }
@@ -839,6 +845,15 @@ ENT_PUBLIC MSG_ID_T ENT_DbCloseHandle(DB_HANDLE* dbHandle)
     dbCfg->isInit = false;
     iENT_DbLifecycleUnlock(dbCfg);
 
+    if(dbCfg->txnActive && dbCfg->isOpen)
+    {
+        iENT_DbHandleLock(dbCfg);
+        (void)iENT_DbWriteLocked(dbCfg, "ROLLBACK;", NULL, NULL);
+        dbCfg->txnActive = 0;
+        dbCfg->txnMode = ENT_DB_TXN_DEFERRED_E;
+        iENT_DbHandleUnlock(dbCfg);
+    }
+
     switch(dbCfg->dbType)
     {
         case SQLITE_TYPE:
@@ -972,6 +987,56 @@ ENT_PUBLIC MSG_ID_T ENT_DbRead(DB_HANDLE dbHandle,const char* sql,SqlResultCB sq
 
     return sts;
 }
+static MSG_ID_T iENT_DbWriteLocked(DB_CFG* dbCfg, const char* sql,
+                                    SqlResultCB sqlCb, void* userData)
+{
+    MSG_ID_T sts = ENT_SYS_NORMAL;
+
+    if(dbCfg == NULL || sql == NULL)
+    {
+        return ENT_DBS_BAD_ARGUMENT;
+    }
+    if(dbCfg->isOpen == false)
+    {
+        sts = iENT_DbOpenLocked(dbCfg);
+        if(sts < 0)
+        {
+            IENT_LOG_ERROR("ENT_DbOpen failed.\n");
+            return sts;
+        }
+    }
+
+    switch(dbCfg->dbType)
+    {
+        case MYSQL_TYPE:
+#if ENT_ENABLE_MYSQL && ENT_MYSQL_FOUND
+            sts = ENT_DbMySQLWrite(dbCfg->dbInstance.mysql, sql, sqlCb, userData);
+#else
+            sts = iENT_DbBackendUnsupported(MYSQL_TYPE);
+#endif
+            break;
+
+        case SQLITE_TYPE:
+#if ENT_ENABLE_SQLITE && ENT_SQLITE_FOUND
+            sts = ENT_DbSqliteWrite(dbCfg->dbInstance.sqlite, sql, sqlCb, userData);
+#else
+            sts = iENT_DbBackendUnsupported(SQLITE_TYPE);
+#endif
+            break;
+        case PGSQL_TYPE:
+#if ENT_ENABLE_PGSQL && ENT_PGSQL_FOUND
+            sts = ENT_DbPgSQLWrite(dbCfg->dbInstance.pgsql, sql, sqlCb, userData);
+#else
+            sts = iENT_DbBackendUnsupported(PGSQL_TYPE);
+#endif
+            break;
+        default:
+            sts = ENT_DBS_BAD_HANDLE;
+            break;
+    }
+    return sts;
+}
+
 /*+++++++++++++++++++++++++ FUNCTION DESCRIPTION ++++++++++++++++++++++++++++++
  *
  * NAME        :ENT_DbWrite
@@ -998,49 +1063,188 @@ ENT_PUBLIC MSG_ID_T ENT_DbWrite(DB_HANDLE dbHandle,const char* sql,SqlResultCB s
     }
 
     iENT_DbHandleLock(dbCfg);
-    if(dbCfg->isOpen==false)
-    {
-        sts = iENT_DbOpenLocked(dbCfg);
-        if(sts<0)
-        {
-            iENT_DbHandleUnlock(dbCfg);
-            iENT_DbLeaveHandleOp(dbCfg);
-            IENT_LOG_ERROR("ENT_DbOpen failed.\n");
-            return sts;
-        }
-    }
-
-    switch(dbCfg->dbType)
-    {
-        case MYSQL_TYPE:
-#if ENT_ENABLE_MYSQL && ENT_MYSQL_FOUND
-            sts = ENT_DbMySQLWrite(dbCfg->dbInstance.mysql,sql,sqlCb,userData);
-#else
-            sts = iENT_DbBackendUnsupported(MYSQL_TYPE);
-#endif
-            break;
-
-        case SQLITE_TYPE:
-#if ENT_ENABLE_SQLITE && ENT_SQLITE_FOUND
-            sts = ENT_DbSqliteWrite(dbCfg->dbInstance.sqlite,sql,sqlCb,userData);
-#else
-            sts = iENT_DbBackendUnsupported(SQLITE_TYPE);
-#endif
-            break;
-        case PGSQL_TYPE:
-#if ENT_ENABLE_PGSQL && ENT_PGSQL_FOUND
-            sts = ENT_DbPgSQLWrite(dbCfg->dbInstance.pgsql,sql,sqlCb,userData);
-#else
-            sts = iENT_DbBackendUnsupported(PGSQL_TYPE);
-#endif
-            break;
-        default:
-            sts = ENT_DBS_BAD_HANDLE;
-            break;
-    }
+    sts = iENT_DbWriteLocked(dbCfg, sql, sqlCb, userData);
     iENT_DbHandleUnlock(dbCfg);
     iENT_DbLeaveHandleOp(dbCfg);
 
+    return sts;
+}
+
+static const char* iENT_DbBeginSql(DB_TYPE dbType, ENT_DB_TXN_MODE mode)
+{
+    if(dbType == SQLITE_TYPE)
+    {
+        switch(mode)
+        {
+            case ENT_DB_TXN_IMMEDIATE_E:
+                return "BEGIN IMMEDIATE;";
+            case ENT_DB_TXN_EXCLUSIVE_E:
+                return "BEGIN EXCLUSIVE;";
+            default:
+                return "BEGIN;";
+        }
+    }
+    if(dbType == MYSQL_TYPE)
+    {
+        return "START TRANSACTION;";
+    }
+    return "BEGIN;";
+}
+
+ENT_PUBLIC MSG_ID_T ENT_DbBegin(DB_HANDLE dbHandle, ENT_DB_TXN_MODE mode)
+{
+    DB_CFG* dbCfg = NULL;
+    MSG_ID_T sts;
+
+    if(mode != ENT_DB_TXN_DEFERRED_E &&
+       mode != ENT_DB_TXN_IMMEDIATE_E &&
+       mode != ENT_DB_TXN_EXCLUSIVE_E)
+    {
+        return ENT_DBS_BAD_ARGUMENT;
+    }
+
+    sts = iENT_DbEnterHandleOp(dbHandle, &dbCfg);
+    if(sts < 0)
+    {
+        return sts;
+    }
+
+    iENT_DbHandleLock(dbCfg);
+    if(dbCfg->txnActive)
+    {
+        sts = ENT_DBS_IN_USE;
+    }
+    else
+    {
+        sts = iENT_DbWriteLocked(dbCfg, iENT_DbBeginSql(dbCfg->dbType, mode), NULL, NULL);
+        if(sts == ENT_SYS_NORMAL)
+        {
+            dbCfg->txnActive = 1;
+            dbCfg->txnMode = mode;
+        }
+    }
+    iENT_DbHandleUnlock(dbCfg);
+    iENT_DbLeaveHandleOp(dbCfg);
+    return sts;
+}
+
+ENT_PUBLIC MSG_ID_T ENT_DbCommit(DB_HANDLE dbHandle)
+{
+    DB_CFG* dbCfg = NULL;
+    MSG_ID_T sts;
+
+    sts = iENT_DbEnterHandleOp(dbHandle, &dbCfg);
+    if(sts < 0)
+    {
+        return sts;
+    }
+
+    iENT_DbHandleLock(dbCfg);
+    if(!dbCfg->txnActive)
+    {
+        sts = ENT_DBS_IN_USE;
+    }
+    else
+    {
+        sts = iENT_DbWriteLocked(dbCfg, "COMMIT;", NULL, NULL);
+        if(sts == ENT_SYS_NORMAL)
+        {
+            dbCfg->txnActive = 0;
+            dbCfg->txnMode = ENT_DB_TXN_DEFERRED_E;
+        }
+    }
+    iENT_DbHandleUnlock(dbCfg);
+    iENT_DbLeaveHandleOp(dbCfg);
+    return sts;
+}
+
+ENT_PUBLIC MSG_ID_T ENT_DbRollback(DB_HANDLE dbHandle)
+{
+    DB_CFG* dbCfg = NULL;
+    MSG_ID_T sts;
+
+    sts = iENT_DbEnterHandleOp(dbHandle, &dbCfg);
+    if(sts < 0)
+    {
+        return sts;
+    }
+
+    iENT_DbHandleLock(dbCfg);
+    if(!dbCfg->txnActive)
+    {
+        sts = ENT_DBS_IN_USE;
+    }
+    else
+    {
+        sts = iENT_DbWriteLocked(dbCfg, "ROLLBACK;", NULL, NULL);
+        if(sts == ENT_SYS_NORMAL)
+        {
+            dbCfg->txnActive = 0;
+            dbCfg->txnMode = ENT_DB_TXN_DEFERRED_E;
+        }
+    }
+    iENT_DbHandleUnlock(dbCfg);
+    iENT_DbLeaveHandleOp(dbCfg);
+    return sts;
+}
+
+ENT_PUBLIC MSG_ID_T ENT_DbSetOptions(DB_HANDLE dbHandle,
+                                     const ENT_DB_OPTIONS* options)
+{
+    const ENT_DB_SQLITE_OPTIONS* sqliteOptions = NULL;
+    DB_CFG* dbCfg = NULL;
+    MSG_ID_T sts;
+
+    if(options == NULL)
+    {
+        return ENT_DBS_BAD_ARGUMENT;
+    }
+    if(options->structSize != sizeof(*options) || options->value == NULL)
+    {
+        return ENT_DBS_BAD_PARAMS;
+    }
+    if(options->kind != ENT_DB_OPTION_SQLITE_E)
+    {
+        return ENT_DBS_BAD_PARAMS;
+    }
+    sqliteOptions = (const ENT_DB_SQLITE_OPTIONS*)options->value;
+    if(sqliteOptions->structSize != sizeof(*sqliteOptions))
+    {
+        return ENT_DBS_BAD_PARAMS;
+    }
+
+    sts = iENT_DbEnterHandleOp(dbHandle, &dbCfg);
+    if(sts < 0)
+    {
+        return sts;
+    }
+
+    iENT_DbHandleLock(dbCfg);
+    if(dbCfg->txnActive)
+    {
+        sts = ENT_DBS_IN_USE;
+    }
+    else if(dbCfg->dbType != SQLITE_TYPE)
+    {
+        sts = ENT_DBS_UNSUPPORTED;
+    }
+    else
+    {
+        if(dbCfg->isOpen == false)
+        {
+            sts = iENT_DbOpenLocked(dbCfg);
+        }
+        if(sts == ENT_SYS_NORMAL)
+        {
+#if ENT_ENABLE_SQLITE && ENT_SQLITE_FOUND
+            sts = iENT_DbSqliteSet(dbCfg, sqliteOptions);
+#else
+            sts = iENT_DbBackendUnsupported(SQLITE_TYPE);
+#endif
+        }
+    }
+    iENT_DbHandleUnlock(dbCfg);
+    iENT_DbLeaveHandleOp(dbCfg);
     return sts;
 }
 

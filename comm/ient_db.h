@@ -97,6 +97,8 @@ typedef struct DB_CFG
     bool isOpen;
     DB_HANDLE_STATE_E handleState;
     long activeOps;
+    int txnActive;
+    ENT_DB_TXN_MODE txnMode;
     union
     {
 #if ENT_ENABLE_SQLITE && ENT_SQLITE_FOUND
@@ -171,6 +173,7 @@ MSG_ID_T ENT_DbSqliteWriteParams(sqlite3* dbHandle,
                                  size_t paramCount,
                                  SqlResultCB userCb,
                                  void* userData);
+MSG_ID_T iENT_DbSqliteSet(DB_CFG* dbCfg, const ENT_DB_SQLITE_OPTIONS* options);
 #endif
 
 #if ENT_ENABLE_MYSQL && ENT_MYSQL_FOUND

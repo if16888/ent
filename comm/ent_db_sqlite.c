@@ -689,3 +689,128 @@ MSG_ID_T ENT_DbSqliteWrite(sqlite3* dbHandle,const char* query,SqlResultCB userC
     return sts;
 }
 #endif
+
+#if ENT_ENABLE_SQLITE && ENT_SQLITE_FOUND
+static int iENT_DbSqliteExecPragma(sqlite3* dbHandle, const char* sql)
+{
+    char* errMsg = NULL;
+    int rc = sqlite3_exec(dbHandle, sql, NULL, NULL, &errMsg);
+
+    if(rc != SQLITE_OK)
+    {
+        IENT_LOG_ERROR("Can't apply sqlite pragma [%s] :[%d]->[%s]\n",
+                       sql, rc, errMsg != NULL ? errMsg : "unknown");
+        sqlite3_free(errMsg);
+        return ENT_DBS_EXEC_FAILED;
+    }
+    return ENT_SYS_NORMAL;
+}
+
+static int iENT_DbSqliteApplyJournalMode(sqlite3* dbHandle, const char* name)
+{
+    char sql[64];
+    sqlite3_stmt* stmt = NULL;
+    const unsigned char* actual = NULL;
+    int rc;
+
+    if(snprintf(sql, sizeof(sql), "PRAGMA journal_mode=%s;", name) >= (int)sizeof(sql))
+    {
+        return ENT_DBS_BAD_PARAMS;
+    }
+    rc = sqlite3_prepare_v2(dbHandle, sql, -1, &stmt, NULL);
+    if(rc != SQLITE_OK)
+    {
+        IENT_LOG_ERROR("Can't prepare sqlite journal mode [%s] :[%d]->[%s]\n",
+                       name, rc, sqlite3_errmsg(dbHandle));
+        return ENT_DBS_EXEC_FAILED;
+    }
+    rc = sqlite3_step(stmt);
+    if(rc == SQLITE_ROW)
+    {
+        actual = sqlite3_column_text(stmt, 0);
+    }
+    if(rc != SQLITE_ROW || actual == NULL ||
+       strcmp((const char*)actual, name) != 0)
+    {
+        IENT_LOG_ERROR("SQLite journal mode [%s] was not applied (actual [%s]).\n",
+                       name, actual != NULL ? (const char*)actual : "none");
+        sqlite3_finalize(stmt);
+        return ENT_DBS_EXEC_FAILED;
+    }
+    sqlite3_finalize(stmt);
+    return ENT_SYS_NORMAL;
+}
+
+MSG_ID_T iENT_DbSqliteSet(DB_CFG* dbCfg, const ENT_DB_SQLITE_OPTIONS* options)
+{
+    static const char* journalNames[] =
+    {
+        "delete", "truncate", "persist", "memory", "wal", "off"
+    };
+    char sql[96];
+    sqlite3* dbHandle;
+    MSG_ID_T sts = ENT_SYS_NORMAL;
+    unsigned int fields;
+
+    if(dbCfg == NULL || options == NULL)
+    {
+        return ENT_DBS_BAD_ARGUMENT;
+    }
+    if(options->structSize != sizeof(*options))
+    {
+        return ENT_DBS_BAD_PARAMS;
+    }
+    fields = options->fields;
+    if((fields & ~ENT_DB_SQLITE_OPT_ALL) != 0 ||
+       ((fields & ENT_DB_SQLITE_OPT_BUSY_TIMEOUT) && options->busyTimeoutMs < 0) ||
+       ((fields & ENT_DB_SQLITE_OPT_FOREIGN_KEYS) &&
+        options->foreignKeys != 0 && options->foreignKeys != 1) ||
+       ((fields & ENT_DB_SQLITE_OPT_TEMP_STORE) &&
+        (options->tempStore < ENT_DB_SQLITE_TEMP_DEFAULT_E ||
+         options->tempStore > ENT_DB_SQLITE_TEMP_MEMORY_E)) ||
+       ((fields & ENT_DB_SQLITE_OPT_SYNCHRONOUS) &&
+        (options->synchronous < ENT_DB_SQLITE_SYNC_OFF_E ||
+         options->synchronous > ENT_DB_SQLITE_SYNC_EXTRA_E)) ||
+       ((fields & ENT_DB_SQLITE_OPT_JOURNAL_MODE) &&
+        (options->journalMode < ENT_DB_SQLITE_JOURNAL_DELETE_E ||
+         options->journalMode > ENT_DB_SQLITE_JOURNAL_OFF_E)))
+    {
+        return ENT_DBS_BAD_PARAMS;
+    }
+    if(dbCfg->dbType != SQLITE_TYPE || dbCfg->dbInstance.sqlite == NULL)
+    {
+        return ENT_DBS_UNSUPPORTED;
+    }
+    dbHandle = dbCfg->dbInstance.sqlite;
+
+    if(fields & ENT_DB_SQLITE_OPT_BUSY_TIMEOUT)
+    {
+        sqlite3_busy_timeout(dbHandle, options->busyTimeoutMs);
+    }
+    if(fields & ENT_DB_SQLITE_OPT_FOREIGN_KEYS)
+    {
+        snprintf(sql, sizeof(sql), "PRAGMA foreign_keys=%d;", options->foreignKeys);
+        if((sts = iENT_DbSqliteExecPragma(dbHandle, sql)) != ENT_SYS_NORMAL) return sts;
+    }
+    if(fields & ENT_DB_SQLITE_OPT_TEMP_STORE)
+    {
+        snprintf(sql, sizeof(sql), "PRAGMA temp_store=%d;", options->tempStore);
+        if((sts = iENT_DbSqliteExecPragma(dbHandle, sql)) != ENT_SYS_NORMAL) return sts;
+    }
+    if(fields & ENT_DB_SQLITE_OPT_SYNCHRONOUS)
+    {
+        snprintf(sql, sizeof(sql), "PRAGMA synchronous=%d;", options->synchronous);
+        if((sts = iENT_DbSqliteExecPragma(dbHandle, sql)) != ENT_SYS_NORMAL) return sts;
+    }
+    if(fields & ENT_DB_SQLITE_OPT_CACHE_SIZE)
+    {
+        snprintf(sql, sizeof(sql), "PRAGMA cache_size=%d;", options->cacheSizeKib);
+        if((sts = iENT_DbSqliteExecPragma(dbHandle, sql)) != ENT_SYS_NORMAL) return sts;
+    }
+    if(fields & ENT_DB_SQLITE_OPT_JOURNAL_MODE)
+    {
+        return iENT_DbSqliteApplyJournalMode(dbHandle, journalNames[options->journalMode]);
+    }
+    return sts;
+}
+#endif
