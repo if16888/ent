@@ -222,7 +222,7 @@ ENT_PUBLIC MSG_ID_T ENT_DbRollback(DB_HANDLE dbHandle);
  * ENT_DBS_UNSUPPORTED. Invalid structSize/enum values return
  * ENT_DBS_BAD_PARAMS, and a failed PRAGMA returns ENT_DBS_EXEC_FAILED after
  * any earlier options in the same call have already been applied. */
-ENT_PUBLIC MSG_ID_T ENT_DbSqliteApplyOptions(DB_HANDLE dbHandle,
+ENT_PUBLIC MSG_ID_T ENT_DbSetSqlite(DB_HANDLE dbHandle,
                                              const ENT_DB_SQLITE_OPTIONS* options);
 
 #ifdef __cplusplus

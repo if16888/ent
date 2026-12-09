@@ -423,7 +423,7 @@ int main(void)
 - `ENT_DbBegin`
 - `ENT_DbCommit`
 - `ENT_DbRollback`
-- `ENT_DbSqliteApplyOptions`
+- `ENT_DbSetSqlite`
 - `ENT_DbCloseHandle`
 - `iENT_DbReInit`
 
@@ -552,7 +552,7 @@ SQLite 参数化单语句写入的完成回调与普通 raw 写入的受影响�
 不要混用 raw `BEGIN/COMMIT/ROLLBACK` 和这组 API；ent 只跟踪由 `ENT_DbBegin()`
 开启的事务。
 
-`ENT_DbSqliteApplyOptions()` 用于 SQLite 文件库的会话设置：
+`ENT_DbSetSqlite()` 用于 SQLite 文件库的会话设置：
 
 ```c
 ENT_DB_SQLITE_OPTIONS options = {0};
@@ -565,7 +565,7 @@ options.journalMode = ENT_DB_SQLITE_JOURNAL_WAL_E;
 options.synchronous = ENT_DB_SQLITE_SYNC_NORMAL_E;
 options.busyTimeoutMs = 3000;
 options.foreignKeys = 1;
-ENT_DbSqliteApplyOptions(handle, &options);
+ENT_DbSetSqlite(handle, &options);
 ```
 
 `fields` 的每个 bit 对应一个字段；未被选中的字段不会读取，选中的 `0` 是有效设置。

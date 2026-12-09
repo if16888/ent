@@ -173,7 +173,7 @@ MSG_ID_T ENT_DbSqliteWriteParams(sqlite3* dbHandle,
                                  size_t paramCount,
                                  SqlResultCB userCb,
                                  void* userData);
-MSG_ID_T iENT_DbSqliteApplyOptions(DB_CFG* dbCfg, const ENT_DB_SQLITE_OPTIONS* options);
+MSG_ID_T iENT_DbSqliteSet(DB_CFG* dbCfg, const ENT_DB_SQLITE_OPTIONS* options);
 #endif
 
 #if ENT_ENABLE_MYSQL && ENT_MYSQL_FOUND

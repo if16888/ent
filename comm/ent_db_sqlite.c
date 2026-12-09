@@ -741,7 +741,7 @@ static int iENT_DbSqliteApplyJournalMode(sqlite3* dbHandle, const char* name)
     return ENT_SYS_NORMAL;
 }
 
-MSG_ID_T iENT_DbSqliteApplyOptions(DB_CFG* dbCfg, const ENT_DB_SQLITE_OPTIONS* options)
+MSG_ID_T iENT_DbSqliteSet(DB_CFG* dbCfg, const ENT_DB_SQLITE_OPTIONS* options)
 {
     static const char* journalNames[] =
     {
