@@ -749,7 +749,7 @@ MSG_ID_T iENT_DbSqliteApplyOptions(DB_CFG* dbCfg, const ENT_DB_SQLITE_OPTIONS* o
     };
     char sql[96];
     sqlite3* dbHandle;
-    MSG_ID_T sts;
+    MSG_ID_T sts = ENT_SYS_NORMAL;
 
     if(dbCfg == NULL || options == NULL)
     {
