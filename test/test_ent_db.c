@@ -1834,6 +1834,46 @@ CLEANUP:
 #endif
 }
 
+static int test_db_reinit_rejects_active_transaction(void)
+{
+#if !ENT_ENABLE_SQLITE || !ENT_SQLITE_FOUND
+    return 0;
+#else
+    char db_path[512];
+    DB_HANDLE db_handle = NULL;
+    int rc = 1;
+
+    memset(db_path, 0, sizeof(db_path));
+    if(prepare_temp_db_path(db_path, sizeof(db_path)) != 0)
+    {
+        return 1;
+    }
+    if(reset_db_service() != ENT_SYS_NORMAL ||
+       ENT_DbInitHandle(&db_handle, SQLITE_TYPE, NULL, db_path, NULL, NULL, 0) != ENT_SYS_NORMAL ||
+       ENT_DbBegin(db_handle, ENT_DB_TXN_IMMEDIATE_E) != ENT_SYS_NORMAL)
+    {
+        goto CLEANUP;
+    }
+    if(expect_true(iENT_DbReInit(db_handle, SQLITE_TYPE, NULL, db_path, NULL, NULL, 0) == ENT_DBS_IN_USE,
+                   "iENT_DbReInit should reject an active transaction") != 0 ||
+       expect_true(ENT_DbRollback(db_handle) == ENT_SYS_NORMAL,
+                   "transaction cleanup after reinit rejection should succeed") != 0)
+    {
+        goto CLEANUP;
+    }
+    rc = 0;
+
+CLEANUP:
+    if(db_handle != NULL)
+    {
+        ENT_DbCloseHandle(&db_handle);
+    }
+    ENT_DbClose();
+    cleanup_temp_db_path(db_path);
+    return rc;
+#endif
+}
+
 static int test_sqlite_transaction_close_rolls_back(void)
 {
 #if !ENT_ENABLE_SQLITE || !ENT_SQLITE_FOUND
@@ -2072,6 +2112,11 @@ int main(void)
     }
 
     if(test_sqlite_transaction_close_rolls_back() != 0)
+    {
+        return 1;
+    }
+
+    if(test_db_reinit_rejects_active_transaction() != 0)
     {
         return 1;
     }
