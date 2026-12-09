@@ -1188,9 +1188,10 @@ ENT_PUBLIC MSG_ID_T ENT_DbRollback(DB_HANDLE dbHandle)
     return sts;
 }
 
-ENT_PUBLIC MSG_ID_T ENT_DbSetSqlite(DB_HANDLE dbHandle,
-                                             const ENT_DB_SQLITE_OPTIONS* options)
+ENT_PUBLIC MSG_ID_T ENT_DbSetOptions(DB_HANDLE dbHandle,
+                                     const ENT_DB_OPTIONS* options)
 {
+    const ENT_DB_SQLITE_OPTIONS* sqliteOptions = NULL;
     DB_CFG* dbCfg = NULL;
     MSG_ID_T sts;
 
@@ -1198,7 +1199,16 @@ ENT_PUBLIC MSG_ID_T ENT_DbSetSqlite(DB_HANDLE dbHandle,
     {
         return ENT_DBS_BAD_ARGUMENT;
     }
-    if(options->structSize != sizeof(*options))
+    if(options->structSize != sizeof(*options) || options->value == NULL)
+    {
+        return ENT_DBS_BAD_PARAMS;
+    }
+    if(options->kind != ENT_DB_OPTION_SQLITE_E)
+    {
+        return ENT_DBS_BAD_PARAMS;
+    }
+    sqliteOptions = (const ENT_DB_SQLITE_OPTIONS*)options->value;
+    if(sqliteOptions->structSize != sizeof(*sqliteOptions))
     {
         return ENT_DBS_BAD_PARAMS;
     }
@@ -1227,7 +1237,7 @@ ENT_PUBLIC MSG_ID_T ENT_DbSetSqlite(DB_HANDLE dbHandle,
         if(sts == ENT_SYS_NORMAL)
         {
 #if ENT_ENABLE_SQLITE && ENT_SQLITE_FOUND
-            sts = iENT_DbSqliteSet(dbCfg, options);
+            sts = iENT_DbSqliteSet(dbCfg, sqliteOptions);
 #else
             sts = iENT_DbBackendUnsupported(SQLITE_TYPE);
 #endif

@@ -140,6 +140,20 @@ typedef struct ENT_DB_SQLITE_OPTIONS_TAG
     int cacheSizeKib;
 } ENT_DB_SQLITE_OPTIONS;
 
+/* Selects the backend-specific payload in ENT_DB_OPTIONS.value. Add a new
+ * kind and payload type for another backend without changing this wrapper. */
+typedef enum ENT_DB_OPTION_KIND_TAG
+{
+    ENT_DB_OPTION_SQLITE_E = 1
+} ENT_DB_OPTION_KIND;
+
+typedef struct ENT_DB_OPTIONS_TAG
+{
+    unsigned int structSize;
+    ENT_DB_OPTION_KIND kind;
+    const void* value;
+} ENT_DB_OPTIONS;
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -216,14 +230,15 @@ ENT_PUBLIC MSG_ID_T ENT_DbCommit(DB_HANDLE dbHandle);
 
 ENT_PUBLIC MSG_ID_T ENT_DbRollback(DB_HANDLE dbHandle);
 
-/* SQLite-only session settings. The handle is opened if necessary. A
- * transaction must not be active; this returns ENT_DBS_IN_USE instead of
- * changing a live transaction. Non-SQLite handles return
- * ENT_DBS_UNSUPPORTED. Invalid structSize/enum values return
- * ENT_DBS_BAD_PARAMS, and a failed PRAGMA returns ENT_DBS_EXEC_FAILED after
- * any earlier options in the same call have already been applied. */
-ENT_PUBLIC MSG_ID_T ENT_DbSetSqlite(DB_HANDLE dbHandle,
-                                             const ENT_DB_SQLITE_OPTIONS* options);
+/* Apply backend-specific session settings selected by options->kind. The
+ * handle is opened if necessary. A transaction must not be active; this
+ * returns ENT_DBS_IN_USE instead of changing a live transaction. A payload
+ * for a different backend returns ENT_DBS_UNSUPPORTED. Invalid wrapper or
+ * payload structSize, unknown kinds, unknown field bits and invalid values
+ * return ENT_DBS_BAD_PARAMS. A failed PRAGMA returns ENT_DBS_EXEC_FAILED
+ * after any earlier options in the same call have already been applied. */
+ENT_PUBLIC MSG_ID_T ENT_DbSetOptions(DB_HANDLE dbHandle,
+                                     const ENT_DB_OPTIONS* options);
 
 #ifdef __cplusplus
 }

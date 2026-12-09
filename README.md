@@ -423,7 +423,7 @@ int main(void)
 - `ENT_DbBegin`
 - `ENT_DbCommit`
 - `ENT_DbRollback`
-- `ENT_DbSetSqlite`
+- `ENT_DbSetOptions`
 - `ENT_DbCloseHandle`
 - `iENT_DbReInit`
 
@@ -552,26 +552,35 @@ SQLite 参数化单语句写入的完成回调与普通 raw 写入的受影响�
 不要混用 raw `BEGIN/COMMIT/ROLLBACK` 和这组 API；ent 只跟踪由 `ENT_DbBegin()`
 开启的事务。
 
-`ENT_DbSetSqlite()` 用于 SQLite 文件库的会话设置：
+`ENT_DbSetOptions()` 通过 `kind` 选择后端参数，函数名不绑定具体数据库。
+当前支持 SQLite 文件库：
 
 ```c
-ENT_DB_SQLITE_OPTIONS options = {0};
+ENT_DB_SQLITE_OPTIONS sqlite = {0};
+sqlite.structSize = sizeof(sqlite);
+sqlite.fields = ENT_DB_SQLITE_OPT_JOURNAL_MODE |
+                ENT_DB_SQLITE_OPT_SYNCHRONOUS |
+                ENT_DB_SQLITE_OPT_BUSY_TIMEOUT |
+                ENT_DB_SQLITE_OPT_FOREIGN_KEYS;
+sqlite.journalMode = ENT_DB_SQLITE_JOURNAL_WAL_E;
+sqlite.synchronous = ENT_DB_SQLITE_SYNC_NORMAL_E;
+sqlite.busyTimeoutMs = 3000;
+sqlite.foreignKeys = 1;
+
+ENT_DB_OPTIONS options = {0};
 options.structSize = sizeof(options);
-options.fields = ENT_DB_SQLITE_OPT_JOURNAL_MODE |
-                 ENT_DB_SQLITE_OPT_SYNCHRONOUS |
-                 ENT_DB_SQLITE_OPT_BUSY_TIMEOUT |
-                 ENT_DB_SQLITE_OPT_FOREIGN_KEYS;
-options.journalMode = ENT_DB_SQLITE_JOURNAL_WAL_E;
-options.synchronous = ENT_DB_SQLITE_SYNC_NORMAL_E;
-options.busyTimeoutMs = 3000;
-options.foreignKeys = 1;
-ENT_DbSetSqlite(handle, &options);
+options.kind = ENT_DB_OPTION_SQLITE_E;
+options.value = &sqlite;
+ENT_DbSetOptions(handle, &options);
 ```
 
-`fields` 的每个 bit 对应一个字段；未被选中的字段不会读取，选中的 `0` 是有效设置。
-事务活动期间返回 `ENT_DBS_IN_USE`；非 SQLite handle 返回 `ENT_DBS_UNSUPPORTED`；
-PRAGMA 失败返回 `ENT_DBS_EXEC_FAILED`。选项按调用顺序应用，失败前已经生效的设置
-不会回滚。`journal_mode` 最后应用并校验实际返回值，因此内存库请求 WAL 会按失败处理。
+以后新增 MySQL/PostgreSQL 参数时，只需增加新的 `kind` 和 payload 类型，不需要
+新增或重命名函数。`fields` 的每个 bit 对应一个 SQLite 字段；未被选中的字段不会
+读取，选中的 `0` 是有效设置。事务活动期间返回 `ENT_DBS_IN_USE`；payload 与
+handle 后端不匹配返回 `ENT_DBS_UNSUPPORTED`；未知 `kind`、结构大小或字段位返回
+`ENT_DBS_BAD_PARAMS`；PRAGMA 失败返回 `ENT_DBS_EXEC_FAILED`。选项按调用顺序
+应用，失败前已经生效的设置不会回滚。`journal_mode` 最后应用并校验实际返回值，
+因此内存库请求 WAL 会按失败处理。
 
 #### 推荐使用原则
 

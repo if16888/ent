@@ -1930,7 +1930,8 @@ static int test_sqlite_options_apply_and_validate(void)
     char db_path[512];
     char value[64];
     DB_HANDLE db_handle = NULL;
-    ENT_DB_SQLITE_OPTIONS options;
+    ENT_DB_SQLITE_OPTIONS sqlite;
+    ENT_DB_OPTIONS options;
     int rc = 1;
 
     memset(db_path, 0, sizeof(db_path));
@@ -1944,17 +1945,21 @@ static int test_sqlite_options_apply_and_validate(void)
         goto CLEANUP;
     }
 
+    memset(&sqlite, 0, sizeof(sqlite));
+    sqlite.structSize = sizeof(sqlite);
+    sqlite.fields = ENT_DB_SQLITE_OPT_ALL;
+    sqlite.journalMode = ENT_DB_SQLITE_JOURNAL_WAL_E;
+    sqlite.synchronous = ENT_DB_SQLITE_SYNC_NORMAL_E;
+    sqlite.tempStore = ENT_DB_SQLITE_TEMP_MEMORY_E;
+    sqlite.busyTimeoutMs = 2500;
+    sqlite.foreignKeys = 1;
+    sqlite.cacheSizeKib = -4096;
     memset(&options, 0, sizeof(options));
     options.structSize = sizeof(options);
-    options.fields = ENT_DB_SQLITE_OPT_ALL;
-    options.journalMode = ENT_DB_SQLITE_JOURNAL_WAL_E;
-    options.synchronous = ENT_DB_SQLITE_SYNC_NORMAL_E;
-    options.tempStore = ENT_DB_SQLITE_TEMP_MEMORY_E;
-    options.busyTimeoutMs = 2500;
-    options.foreignKeys = 1;
-    options.cacheSizeKib = -4096;
-    if(expect_true(ENT_DbSetSqlite(db_handle, &options) == ENT_SYS_NORMAL,
-                   "ENT_DbSetSqlite should apply SQLite session options") != 0)
+    options.kind = ENT_DB_OPTION_SQLITE_E;
+    options.value = &sqlite;
+    if(expect_true(ENT_DbSetOptions(db_handle, &options) == ENT_SYS_NORMAL,
+                   "ENT_DbSetOptions should apply SQLite session options") != 0)
     {
         goto CLEANUP;
     }
@@ -1973,10 +1978,10 @@ static int test_sqlite_options_apply_and_validate(void)
         goto CLEANUP;
     }
 
-    options.fields = ENT_DB_SQLITE_OPT_JOURNAL_MODE;
-    options.journalMode = ENT_DB_SQLITE_JOURNAL_DELETE_E;
-    if(expect_true(ENT_DbSetSqlite(db_handle, &options) == ENT_SYS_NORMAL,
-                   "ENT_DbSetSqlite should allow returning to DELETE journal mode") != 0 ||
+    sqlite.fields = ENT_DB_SQLITE_OPT_JOURNAL_MODE;
+    sqlite.journalMode = ENT_DB_SQLITE_JOURNAL_DELETE_E;
+    if(expect_true(ENT_DbSetOptions(db_handle, &options) == ENT_SYS_NORMAL,
+                   "ENT_DbSetOptions should allow returning to DELETE journal mode") != 0 ||
        read_text(db_handle, "PRAGMA journal_mode;", value, sizeof(value)) != 0 ||
        expect_true(strcmp(value, "delete") == 0, "journal_mode should return to delete") != 0)
     {
@@ -1984,35 +1989,56 @@ static int test_sqlite_options_apply_and_validate(void)
     }
 
     options.structSize = 0;
-    if(expect_true(ENT_DbSetSqlite(db_handle, &options) == ENT_DBS_BAD_PARAMS,
-                   "ENT_DbSetSqlite should reject an invalid struct size") != 0)
+    if(expect_true(ENT_DbSetOptions(db_handle, &options) == ENT_DBS_BAD_PARAMS,
+                   "ENT_DbSetOptions should reject an invalid wrapper struct size") != 0)
     {
         goto CLEANUP;
     }
     options.structSize = sizeof(options);
-    options.fields = ENT_DB_SQLITE_OPT_JOURNAL_MODE;
-    options.journalMode = 99;
-    if(expect_true(ENT_DbSetSqlite(db_handle, &options) == ENT_DBS_BAD_PARAMS,
-                   "ENT_DbSetSqlite should reject an invalid journal mode") != 0)
+    sqlite.structSize = 0;
+    if(expect_true(ENT_DbSetOptions(db_handle, &options) == ENT_DBS_BAD_PARAMS,
+                   "ENT_DbSetOptions should reject an invalid payload struct size") != 0)
     {
         goto CLEANUP;
     }
-    options.fields = 1u << 31;
-    if(expect_true(ENT_DbSetSqlite(db_handle, &options) == ENT_DBS_BAD_PARAMS,
-                   "ENT_DbSetSqlite should reject unknown field bits") != 0)
+    sqlite.structSize = sizeof(sqlite);
+    options.value = NULL;
+    if(expect_true(ENT_DbSetOptions(db_handle, &options) == ENT_DBS_BAD_PARAMS,
+                   "ENT_DbSetOptions should reject a NULL payload") != 0)
     {
         goto CLEANUP;
     }
-    options.fields = 0;
-    if(expect_true(ENT_DbSetSqlite(db_handle, &options) == ENT_SYS_NORMAL,
-                   "ENT_DbSetSqlite should accept an empty field mask") != 0)
+    options.value = &sqlite;
+    options.kind = (ENT_DB_OPTION_KIND)99;
+    if(expect_true(ENT_DbSetOptions(db_handle, &options) == ENT_DBS_BAD_PARAMS,
+                   "ENT_DbSetOptions should reject an unknown option kind") != 0)
     {
         goto CLEANUP;
     }
-    if(expect_true(ENT_DbSetSqlite(db_handle, NULL) == ENT_DBS_BAD_ARGUMENT,
-                   "ENT_DbSetSqlite should reject a NULL options pointer") != 0 ||
-       expect_true(ENT_DbSetSqlite(NULL, &options) == ENT_DBS_BAD_ARGUMENT,
-                   "ENT_DbSetSqlite should reject a NULL handle") != 0)
+    options.kind = ENT_DB_OPTION_SQLITE_E;
+    sqlite.fields = ENT_DB_SQLITE_OPT_JOURNAL_MODE;
+    sqlite.journalMode = 99;
+    if(expect_true(ENT_DbSetOptions(db_handle, &options) == ENT_DBS_BAD_PARAMS,
+                   "ENT_DbSetOptions should reject an invalid journal mode") != 0)
+    {
+        goto CLEANUP;
+    }
+    sqlite.fields = 1u << 31;
+    if(expect_true(ENT_DbSetOptions(db_handle, &options) == ENT_DBS_BAD_PARAMS,
+                   "ENT_DbSetOptions should reject unknown field bits") != 0)
+    {
+        goto CLEANUP;
+    }
+    sqlite.fields = 0;
+    if(expect_true(ENT_DbSetOptions(db_handle, &options) == ENT_SYS_NORMAL,
+                   "ENT_DbSetOptions should accept an empty field mask") != 0)
+    {
+        goto CLEANUP;
+    }
+    if(expect_true(ENT_DbSetOptions(db_handle, NULL) == ENT_DBS_BAD_ARGUMENT,
+                   "ENT_DbSetOptions should reject a NULL options pointer") != 0 ||
+       expect_true(ENT_DbSetOptions(NULL, &options) == ENT_DBS_BAD_ARGUMENT,
+                   "ENT_DbSetOptions should reject a NULL handle") != 0)
     {
         goto CLEANUP;
     }
@@ -2022,10 +2048,10 @@ static int test_sqlite_options_apply_and_validate(void)
     {
         goto CLEANUP;
     }
-    options.fields = ENT_DB_SQLITE_OPT_JOURNAL_MODE;
-    options.journalMode = ENT_DB_SQLITE_JOURNAL_WAL_E;
-    if(expect_true(ENT_DbSetSqlite(db_handle, &options) == ENT_DBS_IN_USE,
-                   "ENT_DbSetSqlite should reject a live transaction") != 0 ||
+    sqlite.fields = ENT_DB_SQLITE_OPT_JOURNAL_MODE;
+    sqlite.journalMode = ENT_DB_SQLITE_JOURNAL_WAL_E;
+    if(expect_true(ENT_DbSetOptions(db_handle, &options) == ENT_DBS_IN_USE,
+                   "ENT_DbSetOptions should reject a live transaction") != 0 ||
        expect_true(ENT_DbRollback(db_handle) == ENT_SYS_NORMAL,
                    "transaction cleanup for options test should succeed") != 0)
     {
