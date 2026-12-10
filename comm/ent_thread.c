@@ -19,7 +19,6 @@
 #include "windows.h"
 #else
 #include <pthread.h>
-#include <errno.h>
 #include <time.h>
 #endif
 #include <stdlib.h>
@@ -47,8 +46,8 @@ typedef struct THREAD_DB
     pthread_t      thId;
     PTHREAD_START_ROUTINE thProc;
     void*          thData;
-    pthread_mutex_t doneMutex;
-    pthread_cond_t  doneCv;
+    UTL_LOCK        doneLock;
+    UTL_CV          doneCv;
     bool            finished;
     int             startState;
 #endif
@@ -256,27 +255,11 @@ static clockid_t iENT_ThreadCondClockId(void)
 #endif
 }
 
-static int iENT_ThreadCondInit(pthread_cond_t* cond)
+static int64_t iENT_ThreadNowMs(void)
 {
-#if defined(__linux__)
-    pthread_condattr_t attr;
-    int s = pthread_condattr_init(&attr);
-    if(s != 0)
-    {
-        return s;
-    }
-    s = pthread_condattr_setclock(&attr, iENT_ThreadCondClockId());
-    if(s != 0)
-    {
-        pthread_condattr_destroy(&attr);
-        return s;
-    }
-    s = pthread_cond_init(cond, &attr);
-    pthread_condattr_destroy(&attr);
-    return s;
-#else
-    return pthread_cond_init(cond, NULL);
-#endif
+    struct timespec now;
+    clock_gettime(iENT_ThreadCondClockId(), &now);
+    return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
 }
 
 /* Publish callback completion for both native normal exit paths. The
@@ -285,10 +268,10 @@ static void iENT_ThreadFinished(void* data)
 {
     THREAD_DB* thDb = (THREAD_DB*)data;
 
-    pthread_mutex_lock(&thDb->doneMutex);
+    UTL_LockEnter(thDb->doneLock);
     thDb->finished = true;
-    pthread_cond_broadcast(&thDb->doneCv);
-    pthread_mutex_unlock(&thDb->doneMutex);
+    UTL_CVWakeAll(thDb->doneCv);
+    UTL_LockLeave(thDb->doneLock);
 }
 
 static void* iENT_ThreadProc(void* data)
@@ -301,19 +284,19 @@ static void* iENT_ThreadProc(void* data)
     }
 
     iENT_ThreadTestBeforeStart();
-    pthread_mutex_lock(&thDb->doneMutex);
+    UTL_LockEnter(thDb->doneLock);
     while(thDb->startState == ENT_THREAD_START_PENDING_E)
     {
-        pthread_cond_wait(&thDb->doneCv, &thDb->doneMutex);
+        (void)UTL_CVWaitForever(thDb->doneCv, thDb->doneLock, RW_WRITE_E);
     }
     if(thDb->startState == ENT_THREAD_START_ABORT_E)
     {
         thDb->finished = true;
-        pthread_cond_broadcast(&thDb->doneCv);
-        pthread_mutex_unlock(&thDb->doneMutex);
+        UTL_CVWakeAll(thDb->doneCv);
+        UTL_LockLeave(thDb->doneLock);
         return NULL;
     }
-    pthread_mutex_unlock(&thDb->doneMutex);
+    UTL_LockLeave(thDb->doneLock);
 
     pthread_cleanup_push(iENT_ThreadFinished, thDb);
     retVal = thDb->thProc(thDb->thData);
@@ -741,19 +724,19 @@ ENT_PUBLIC MSG_ID_T ENT_ThreadCreate(ENT_THREAD_ID* tid,ENT_THREAD handle,PTHREA
     tmp->thData = thData;
     tmp->finished = false;
     tmp->startState = ENT_THREAD_START_PENDING_E;
-    s = pthread_mutex_init(&tmp->doneMutex,NULL);
-    if(s != 0)
+    sts = UTL_LockInit(&tmp->doneLock, "ent-thread-done");
+    if(sts < 0)
     {
-        IENT_LOG_ERROR("pthread_mutex_init failed,error [%d]->[%s]\n",s,strerror(s));
+        IENT_LOG_ERROR("UTL_LockInit failed,sts [%d].\n",sts);
         free(tmp);
         iENT_ThreadEndCall(thCtx);
         return ENT_THRD_CREATE_FAILED;
     }
-    s = iENT_ThreadCondInit(&tmp->doneCv);
-    if(s != 0)
+    sts = UTL_CVInit(&tmp->doneCv, "ent-thread-done");
+    if(sts < 0)
     {
-        IENT_LOG_ERROR("pthread_cond_init failed,error [%d]->[%s]\n",s,strerror(s));
-        pthread_mutex_destroy(&tmp->doneMutex);
+        IENT_LOG_ERROR("UTL_CVInit failed,sts [%d].\n",sts);
+        UTL_LockClose(&tmp->doneLock);
         free(tmp);
         iENT_ThreadEndCall(thCtx);
         return ENT_THRD_CREATE_FAILED;
@@ -762,8 +745,8 @@ ENT_PUBLIC MSG_ID_T ENT_ThreadCreate(ENT_THREAD_ID* tid,ENT_THREAD handle,PTHREA
     if(s != 0)
     {
        IENT_LOG_ERROR("pthread_create failed,error [%d] ->[%s]\n",s,strerror(s));
-       pthread_cond_destroy(&tmp->doneCv);
-       pthread_mutex_destroy(&tmp->doneMutex);
+       UTL_CVClose(&tmp->doneCv);
+       UTL_LockClose(&tmp->doneLock);
        free(tmp);
        iENT_ThreadEndCall(thCtx);
        return ENT_THRD_CREATE_FAILED;
@@ -775,13 +758,13 @@ ENT_PUBLIC MSG_ID_T ENT_ThreadCreate(ENT_THREAD_ID* tid,ENT_THREAD handle,PTHREA
     UTL_LockLeave(thCtx->dllLock);
     if(sts < 0)
     {
-        pthread_mutex_lock(&tmp->doneMutex);
+        UTL_LockEnter(tmp->doneLock);
         tmp->startState = ENT_THREAD_START_ABORT_E;
-        pthread_cond_broadcast(&tmp->doneCv);
-        pthread_mutex_unlock(&tmp->doneMutex);
+        UTL_CVWakeAll(tmp->doneCv);
+        UTL_LockLeave(tmp->doneLock);
         pthread_join(tmp->thId,NULL);
-        pthread_cond_destroy(&tmp->doneCv);
-        pthread_mutex_destroy(&tmp->doneMutex);
+        UTL_CVClose(&tmp->doneCv);
+        UTL_LockClose(&tmp->doneLock);
         tmp->thId = 0;
         tmp->tag = 0x0;
         free(tmp);
@@ -792,10 +775,10 @@ ENT_PUBLIC MSG_ID_T ENT_ThreadCreate(ENT_THREAD_ID* tid,ENT_THREAD handle,PTHREA
     {
        *tid = tmp;
     }
-    pthread_mutex_lock(&tmp->doneMutex);
+    UTL_LockEnter(tmp->doneLock);
     tmp->startState = ENT_THREAD_START_RUN_E;
-    pthread_cond_broadcast(&tmp->doneCv);
-    pthread_mutex_unlock(&tmp->doneMutex);
+    UTL_CVWakeAll(tmp->doneCv);
+    UTL_LockLeave(tmp->doneLock);
     iENT_ThreadEndCall(thCtx);
     return ENT_SYS_NORMAL;
 }
@@ -808,7 +791,6 @@ ENT_PUBLIC MSG_ID_T ENT_ThreadWaitById(ENT_THREAD_ID* tid,ENT_THREAD handle,int 
     ENT_TH_CTX*  thCtx=NULL;
     void*        retVal=NULL;
     int          s;
-    struct timespec deadline;
 
     if(tid == NULL || handle==NULL)
     {
@@ -848,43 +830,23 @@ ENT_PUBLIC MSG_ID_T ENT_ThreadWaitById(ENT_THREAD_ID* tid,ENT_THREAD handle,int 
 
     if(thDb->thId)
     {
-        pthread_mutex_lock(&thDb->doneMutex);
-        if(ms<=0)
+        UTL_LockEnter(thDb->doneLock);
+        if(ms <= 0)
         {
             while(!thDb->finished)
             {
-                pthread_cond_wait(&thDb->doneCv,&thDb->doneMutex);
-            }
-            pthread_mutex_unlock(&thDb->doneMutex);
-            s = pthread_join(thDb->thId,&retVal);
-            if(s!=0)
-            {
-                IENT_LOG_WARN("join,error [%d]->[%s]\n",s,strerror(s));
-                UTL_LockEnter(thCtx->dllLock);
-                UTL_DllInsHead(&thCtx->dllHeader,(DLL_D_HDR*)thDb);
-                *tid = thDb;
-                UTL_LockLeave(thCtx->dllLock);
-                iENT_ThreadEndCall(thCtx);
-                return ENT_THRD_WAIT_FAILED;
+                (void)UTL_CVWaitForever(thDb->doneCv, thDb->doneLock, RW_WRITE_E);
             }
         }
         else
         {
-            clock_gettime(iENT_ThreadCondClockId(),&deadline);
-            deadline.tv_sec += ms/1000;
-            deadline.tv_nsec += (long)(ms%1000) * 1000000L;
-            if(deadline.tv_nsec >= 1000000000L)
-            {
-                deadline.tv_sec += deadline.tv_nsec / 1000000000L;
-                deadline.tv_nsec = deadline.tv_nsec % 1000000000L;
-            }
-
+            int64_t deadline = iENT_ThreadNowMs() + (int64_t)ms;
             while(!thDb->finished)
             {
-                s = pthread_cond_timedwait(&thDb->doneCv,&thDb->doneMutex,&deadline);
-                if(s == ETIMEDOUT && !thDb->finished)
+                int64_t remaining = deadline - iENT_ThreadNowMs();
+                if(remaining <= 0)
                 {
-                    pthread_mutex_unlock(&thDb->doneMutex);
+                    UTL_LockLeave(thDb->doneLock);
                     UTL_LockEnter(thCtx->dllLock);
                     UTL_DllInsHead(&thCtx->dllHeader,(DLL_D_HDR*)thDb);
                     *tid = thDb;
@@ -892,10 +854,15 @@ ENT_PUBLIC MSG_ID_T ENT_ThreadWaitById(ENT_THREAD_ID* tid,ENT_THREAD handle,int 
                     iENT_ThreadEndCall(thCtx);
                     return ENT_THRD_WAIT_TIMEOUT;
                 }
-                if(s != 0 && s != ETIMEDOUT)
+                sts = UTL_CVWaitFor(thDb->doneCv, thDb->doneLock, (int)remaining, RW_WRITE_E);
+                if(sts == ENT_UTHD_WAIT_TIMEOUT)
                 {
-                    pthread_mutex_unlock(&thDb->doneMutex);
-                    IENT_LOG_WARN("pthread_cond_timedwait failed [%d]->[%s]\n",s,strerror(s));
+                    continue;
+                }
+                if(sts < 0)
+                {
+                    UTL_LockLeave(thDb->doneLock);
+                    IENT_LOG_WARN("UTL_CVWaitFor failed [%d]\n",sts);
                     UTL_LockEnter(thCtx->dllLock);
                     UTL_DllInsHead(&thCtx->dllHeader,(DLL_D_HDR*)thDb);
                     *tid = thDb;
@@ -904,25 +871,25 @@ ENT_PUBLIC MSG_ID_T ENT_ThreadWaitById(ENT_THREAD_ID* tid,ENT_THREAD handle,int 
                     return ENT_THRD_WAIT_FAILED;
                 }
             }
-            pthread_mutex_unlock(&thDb->doneMutex);
-            s = pthread_join(thDb->thId,&retVal);
-            if(s!=0)
-            {
-                IENT_LOG_WARN("join,error [%d]->[%s]\n",s,strerror(s));
-                UTL_LockEnter(thCtx->dllLock);
-                UTL_DllInsHead(&thCtx->dllHeader,(DLL_D_HDR*)thDb);
-                *tid = thDb;
-                UTL_LockLeave(thCtx->dllLock);
-                iENT_ThreadEndCall(thCtx);
-                return ENT_THRD_WAIT_FAILED;
-            }
+        }
+        UTL_LockLeave(thDb->doneLock);
+        s = pthread_join(thDb->thId,&retVal);
+        if(s!=0)
+        {
+            IENT_LOG_WARN("join,error [%d]->[%s]\n",s,strerror(s));
+            UTL_LockEnter(thCtx->dllLock);
+            UTL_DllInsHead(&thCtx->dllHeader,(DLL_D_HDR*)thDb);
+            *tid = thDb;
+            UTL_LockLeave(thCtx->dllLock);
+            iENT_ThreadEndCall(thCtx);
+            return ENT_THRD_WAIT_FAILED;
         }
         iENT_ThreadTestJoined(retVal);
         thDb->thHandle = NULL;
         thDb->thId = 0;
     }
-    pthread_cond_destroy(&thDb->doneCv);
-    pthread_mutex_destroy(&thDb->doneMutex);
+    UTL_CVClose(&thDb->doneCv);
+    UTL_LockClose(&thDb->doneLock);
     thDb->tag = 0x0;
     free(thDb);
     iENT_ThreadTestReaped();
@@ -985,13 +952,13 @@ ENT_PUBLIC MSG_ID_T ENT_ThreadClose(ENT_THREAD handle)
             break;
         }
         thDb = (THREAD_DB*)tmp;
-        pthread_mutex_lock(&thDb->doneMutex);
+        UTL_LockEnter(thDb->doneLock);
         iENT_ThreadTestCloseJoin();
         while(!thDb->finished)
         {
-            pthread_cond_wait(&thDb->doneCv, &thDb->doneMutex);
+            (void)UTL_CVWaitForever(thDb->doneCv, thDb->doneLock, RW_WRITE_E);
         }
-        pthread_mutex_unlock(&thDb->doneMutex);
+        UTL_LockLeave(thDb->doneLock);
         sts = pthread_join(thDb->thId,&retVal);
         if(sts != 0)
         {
@@ -1006,8 +973,8 @@ ENT_PUBLIC MSG_ID_T ENT_ThreadClose(ENT_THREAD handle)
         thDb->thHandle = NULL;
         thDb->thId = 0;
         thDb->tag = 0x0;
-        pthread_cond_destroy(&thDb->doneCv);
-        pthread_mutex_destroy(&thDb->doneMutex);
+        UTL_CVClose(&thDb->doneCv);
+        UTL_LockClose(&thDb->doneLock);
         free(thDb);
         iENT_ThreadTestReaped();
     }

@@ -56,6 +56,11 @@ per-handle resources exist. `ent_log` likewise keeps native locks on its
 bootstrap and error-reporting paths so that a failed UTL allocation can still
 be logged without re-entering the logging subsystem.
 
+`ent_thread.c` uses `UTL_LOCK` / `UTL_CV` for the POSIX joinable-thread start
+and completion barrier. The Windows start barrier still uses native
+`CRITICAL_SECTION` / `CONDITION_VARIABLE` around `CreateThread`; the public
+wait and close contract is unchanged.
+
 ## Thread handles
 
 ### `ENT_ThreadClose()`
