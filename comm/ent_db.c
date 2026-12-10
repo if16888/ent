@@ -30,6 +30,9 @@
 #include "ient_comm.h"
 #include "ent_msg.h"
 
+/* Bootstrap lock for service init/handle validation. It must exist before any
+ * per-handle UTL_LOCK can be allocated, so it keeps static native storage.
+ * Per-handle and lifecycle locks use UTL_LOCK/UTL_CV below. */
 #ifdef _WIN32
 static SRWLOCK sDbMutex = SRWLOCK_INIT;
 #pragma warning(disable : 4996)
@@ -86,46 +89,38 @@ static void iENT_DbGlobalUnlock(void)
 
 static void iENT_DbHandleLock(DB_CFG* dbCfg)
 {
-#ifdef _WIN32
-    EnterCriticalSection(&dbCfg->cs);
-#else
-    pthread_mutex_lock(&dbCfg->cs);
-#endif
+    (void)UTL_LockEnter(dbCfg->cs);
 }
 
 static void iENT_DbHandleUnlock(DB_CFG* dbCfg)
 {
-#ifdef _WIN32
-    LeaveCriticalSection(&dbCfg->cs);
-#else
-    pthread_mutex_unlock(&dbCfg->cs);
-#endif
+    (void)UTL_LockLeave(dbCfg->cs);
 }
 
 static MSG_ID_T iENT_DbLifecycleInit(DB_CFG* dbCfg)
 {
+    MSG_ID_T sts;
+
     if(dbCfg == NULL)
     {
         return ENT_DBS_BAD_ARGUMENT;
     }
-#ifdef _WIN32
-    InitializeCriticalSection(&dbCfg->lifecycleCs);
-    InitializeConditionVariable(&dbCfg->lifecycleCv);
-    return ENT_SYS_NORMAL;
-#else
-    if(pthread_mutex_init(&dbCfg->lifecycleCs, NULL) != 0)
+    dbCfg->lifecycleCs = NULL;
+    dbCfg->lifecycleCv = NULL;
+    sts = UTL_LockInit(&dbCfg->lifecycleCs, "ent-db-lifecycle");
+    if(sts < 0)
     {
-        IENT_LOG_ERROR("pthread_mutex_init failed for DB lifecycle lock.\n");
+        IENT_LOG_ERROR("UTL_LockInit failed for DB lifecycle lock.\n");
         return ENT_UTHD_INIT_FAILED;
     }
-    if(pthread_cond_init(&dbCfg->lifecycleCv, NULL) != 0)
+    sts = UTL_CVInit(&dbCfg->lifecycleCv, "ent-db-lifecycle");
+    if(sts < 0)
     {
-        IENT_LOG_ERROR("pthread_cond_init failed for DB lifecycle cv.\n");
-        pthread_mutex_destroy(&dbCfg->lifecycleCs);
+        IENT_LOG_ERROR("UTL_CVInit failed for DB lifecycle cv.\n");
+        (void)UTL_LockClose(&dbCfg->lifecycleCs);
         return ENT_UTHD_INIT_FAILED;
     }
     return ENT_SYS_NORMAL;
-#endif
 }
 
 static void iENT_DbLifecycleDestroy(DB_CFG* dbCfg)
@@ -134,48 +129,34 @@ static void iENT_DbLifecycleDestroy(DB_CFG* dbCfg)
     {
         return;
     }
-#ifdef _WIN32
-    DeleteCriticalSection(&dbCfg->lifecycleCs);
-#else
-    pthread_cond_destroy(&dbCfg->lifecycleCv);
-    pthread_mutex_destroy(&dbCfg->lifecycleCs);
-#endif
+    if(dbCfg->lifecycleCv != NULL)
+    {
+        (void)UTL_CVClose(&dbCfg->lifecycleCv);
+    }
+    if(dbCfg->lifecycleCs != NULL)
+    {
+        (void)UTL_LockClose(&dbCfg->lifecycleCs);
+    }
 }
 
 static void iENT_DbLifecycleLock(DB_CFG* dbCfg)
 {
-#ifdef _WIN32
-    EnterCriticalSection(&dbCfg->lifecycleCs);
-#else
-    pthread_mutex_lock(&dbCfg->lifecycleCs);
-#endif
+    (void)UTL_LockEnter(dbCfg->lifecycleCs);
 }
 
 static void iENT_DbLifecycleUnlock(DB_CFG* dbCfg)
 {
-#ifdef _WIN32
-    LeaveCriticalSection(&dbCfg->lifecycleCs);
-#else
-    pthread_mutex_unlock(&dbCfg->lifecycleCs);
-#endif
+    (void)UTL_LockLeave(dbCfg->lifecycleCs);
 }
 
 static void iENT_DbLifecycleWait(DB_CFG* dbCfg)
 {
-#ifdef _WIN32
-    SleepConditionVariableCS(&dbCfg->lifecycleCv, &dbCfg->lifecycleCs, INFINITE);
-#else
-    pthread_cond_wait(&dbCfg->lifecycleCv, &dbCfg->lifecycleCs);
-#endif
+    (void)UTL_CVWaitForever(dbCfg->lifecycleCv, dbCfg->lifecycleCs, RW_WRITE_E);
 }
 
 static void iENT_DbLifecycleWakeAll(DB_CFG* dbCfg)
 {
-#ifdef _WIN32
-    WakeAllConditionVariable(&dbCfg->lifecycleCv);
-#else
-    pthread_cond_broadcast(&dbCfg->lifecycleCv);
-#endif
+    (void)UTL_CVWakeAll(dbCfg->lifecycleCv);
 }
 
 /* Clear the library-owned password copy before returning its heap block.
@@ -722,23 +703,17 @@ ENT_PUBLIC MSG_ID_T  ENT_DbInitHandle(DB_HANDLE* pdbHandle,
         }
     }
     dbCfg->portNo = port;
-#ifdef _WIN32
-    InitializeCriticalSection(&dbCfg->cs);
-#else
-    if(pthread_mutex_init(&dbCfg->cs,NULL) != 0)
+    dbCfg->cs = NULL;
+    sts = UTL_LockInit(&dbCfg->cs, "ent-db-handle");
+    if(sts < 0)
     {
         sts = ENT_UTHD_INIT_FAILED;
         goto END_OF_ROUTINE;
     }
-#endif
     sts = iENT_DbLifecycleInit(dbCfg);
     if(sts < 0)
     {
-#ifndef _WIN32
-        pthread_mutex_destroy(&dbCfg->cs);
-#else
-        DeleteCriticalSection(&dbCfg->cs);
-#endif
+        (void)UTL_LockClose(&dbCfg->cs);
         goto END_OF_ROUTINE;
     }
     dbCfg->isInit = true;
@@ -897,11 +872,10 @@ ENT_PUBLIC MSG_ID_T ENT_DbCloseHandle(DB_HANDLE* dbHandle)
     dbCfg->handleState = ENT_DB_HANDLE_CLOSED_E;
     iENT_DbLifecycleUnlock(dbCfg);
     iENT_DbFreeConfigStrings(dbCfg);
-#ifdef _WIN32
-    DeleteCriticalSection(&dbCfg->cs);
-#else
-    pthread_mutex_destroy(&dbCfg->cs);
-#endif
+    if(dbCfg->cs != NULL)
+    {
+        (void)UTL_LockClose(&dbCfg->cs);
+    }
     if(sDbNum > 0)
     {
         sDbNum--;

@@ -541,6 +541,38 @@ static int test_db_close_rejects_live_handles(void)
                        "ENT_DbClose should succeed after all live handles are closed");
 }
 
+static int test_db_handle_lock_cycles(void)
+{
+    unsigned int index;
+    MSG_ID_T init_sts = reset_db_service();
+
+    if(expect_true(init_sts == ENT_SYS_NORMAL || init_sts == ENT_SYS_ALREADY_INITIALIZED,
+                   "ENT_DbInit should initialize the DB service before lock cycling") != 0)
+    {
+        return 1;
+    }
+
+    for(index = 0; index < 64; ++index)
+    {
+        DB_HANDLE db_handle = NULL;
+        if(expect_true(ENT_DbInitHandle(&db_handle, SQLITE_TYPE, NULL, NULL, NULL, NULL, 0) == 0,
+                       "ENT_DbInitHandle should allocate a fresh UTL lock each cycle") != 0)
+        {
+            ENT_DbClose();
+            return 1;
+        }
+        if(expect_true(ENT_DbCloseHandle(&db_handle) == 0,
+                       "ENT_DbCloseHandle should release the per-handle UTL lock") != 0)
+        {
+            ENT_DbClose();
+            return 1;
+        }
+    }
+
+    return expect_true(ENT_DbClose() == 0,
+                       "ENT_DbClose should succeed after lock cycling");
+}
+
 static int test_sqlite_close_busy_preserves_handle_for_retry(void)
 {
 #if !ENT_ENABLE_SQLITE || !ENT_SQLITE_FOUND
@@ -2088,6 +2120,11 @@ int main(void)
     }
 
     if(test_db_close_rejects_live_handles() != 0)
+    {
+        return 1;
+    }
+
+    if(test_db_handle_lock_cycles() != 0)
     {
         return 1;
     }
