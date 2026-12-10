@@ -24,6 +24,21 @@
 #include "ient_comm.h"
 #include "ent_msg.h"
 
+#ifdef ENT_DB_TEST_HOOKS
+static int sDbSqliteTestFailNextText;
+static int sDbSqliteTestFailNextBusyTimeout;
+
+void iENT_DbSqliteTestFailNextText(void)
+{
+    sDbSqliteTestFailNextText = 1;
+}
+
+void iENT_DbSqliteTestFailNextBusyTimeout(void)
+{
+    sDbSqliteTestFailNextBusyTimeout = 1;
+}
+#endif
+
 #if !ENT_ENABLE_SQLITE || !ENT_SQLITE_FOUND
 static MSG_ID_T iENT_DbBackendUnsupported(DB_TYPE dbType)
 {
@@ -176,17 +191,35 @@ static MSG_ID_T iENT_DbSqliteAppendCell(SQLITE_RESULT* result,
                                          size_t rowIdx,
                                         int colIdx)
 {
-    const unsigned char* textValue = sqlite3_column_text(stmt, colIdx);
-    int byteCount = sqlite3_column_bytes(stmt, colIdx);
+    int columnType = sqlite3_column_type(stmt, colIdx);
+    const unsigned char* textValue = NULL;
+    int byteCount = 0;
     char* copy = NULL;
     size_t allocationSize = 0;
     size_t newPayloadBytes = 0;
 
-    if(sqlite3_column_type(stmt, colIdx) == SQLITE_NULL)
+    if(columnType == SQLITE_NULL)
     {
         result->rows[rowIdx * (size_t)result->columnCount + (size_t)colIdx] = NULL;
         return ENT_SYS_NORMAL;
     }
+
+#ifdef ENT_DB_TEST_HOOKS
+    if(sDbSqliteTestFailNextText)
+    {
+        sDbSqliteTestFailNextText = 0;
+    }
+    else
+#endif
+    {
+        textValue = sqlite3_column_text(stmt, colIdx);
+    }
+    if(textValue == NULL)
+    {
+        IENT_LOG_ERROR("sqlite cell text conversion failed.\n");
+        return ENT_DBS_ALLOC_FAILED;
+    }
+    byteCount = sqlite3_column_bytes(stmt, colIdx);
 
     if(byteCount < 0)
     {
@@ -737,7 +770,13 @@ static int iENT_DbSqliteApplyJournalMode(sqlite3* dbHandle, const char* name)
         sqlite3_finalize(stmt);
         return ENT_DBS_EXEC_FAILED;
     }
-    sqlite3_finalize(stmt);
+    rc = sqlite3_finalize(stmt);
+    if(rc != SQLITE_OK)
+    {
+        IENT_LOG_ERROR("sqlite journal mode finalize failed:[%d]->[%s]\n",
+                       rc, sqlite3_errmsg(dbHandle));
+        return ENT_DBS_EXEC_FAILED;
+    }
     return ENT_SYS_NORMAL;
 }
 
@@ -786,7 +825,24 @@ MSG_ID_T iENT_DbSqliteSet(DB_CFG* dbCfg, const ENT_DB_SQLITE_OPTIONS* options)
 
     if(fields & ENT_DB_SQLITE_OPT_BUSY_TIMEOUT)
     {
-        sqlite3_busy_timeout(dbHandle, options->busyTimeoutMs);
+        int rc;
+#ifdef ENT_DB_TEST_HOOKS
+        if(sDbSqliteTestFailNextBusyTimeout)
+        {
+            sDbSqliteTestFailNextBusyTimeout = 0;
+            rc = SQLITE_ERROR;
+        }
+        else
+#endif
+        {
+            rc = sqlite3_busy_timeout(dbHandle, options->busyTimeoutMs);
+        }
+        if(rc != SQLITE_OK)
+        {
+            IENT_LOG_ERROR("sqlite busy_timeout failed:[%d]->[%s]\n",
+                           rc, sqlite3_errmsg(dbHandle));
+            return ENT_DBS_EXEC_FAILED;
+        }
     }
     if(fields & ENT_DB_SQLITE_OPT_FOREIGN_KEYS)
     {
