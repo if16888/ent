@@ -763,6 +763,7 @@ MSG_ID_T iENT_DbSqliteSet(DB_CFG* dbCfg, const ENT_DB_SQLITE_OPTIONS* options)
     fields = options->fields;
     if((fields & ~ENT_DB_SQLITE_OPT_ALL) != 0 ||
        ((fields & ENT_DB_SQLITE_OPT_BUSY_TIMEOUT) && options->busyTimeoutMs < 0) ||
+       ((fields & ENT_DB_SQLITE_OPT_CACHE_SIZE) && options->cacheSizeKib >= 0) ||
        ((fields & ENT_DB_SQLITE_OPT_FOREIGN_KEYS) &&
         options->foreignKeys != 0 && options->foreignKeys != 1) ||
        ((fields & ENT_DB_SQLITE_OPT_TEMP_STORE) &&

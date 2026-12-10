@@ -431,7 +431,7 @@ if(ENT_SQLITE_FOUND)
     ../comm/ent_db_mysql.c
     ../comm/ent_db_pgsql.c
     ../comm/utl_thread.c)
-  target_compile_definitions(test_ent_db_common PRIVATE LINKING_LIBENT)
+  target_compile_definitions(test_ent_db_common PRIVATE LINKING_LIBENT ENT_DB_TEST_HOOKS=1)
   target_include_directories(test_ent_db_common PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../inc
     ${CMAKE_CURRENT_SOURCE_DIR}/../comm)
@@ -445,6 +445,7 @@ if(ENT_SQLITE_FOUND)
     $<TARGET_OBJECTS:test_ent_db_common>
   )
 
+  target_compile_definitions(test_ent_db PRIVATE ENT_DB_TEST_HOOKS=1)
   target_include_directories(
     test_ent_db
     PRIVATE

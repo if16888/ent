@@ -646,6 +646,84 @@ END_OF_ROUTINE:
 #endif
 }
 
+static int test_db_close_rollback_failure_preserves_transaction(void)
+{
+#if !ENT_ENABLE_SQLITE || !ENT_SQLITE_FOUND
+    return 0;
+#else
+    char db_path[512];
+    DB_HANDLE db_handle = NULL;
+    DB_CFG* db_cfg = NULL;
+    sqlite3_stmt* stmt = NULL;
+    MSG_ID_T sts;
+    int rc = 1;
+
+    memset(db_path, 0, sizeof(db_path));
+    if(prepare_temp_db_path(db_path, sizeof(db_path)) != 0)
+    {
+        return 1;
+    }
+    if(reset_db_service() != ENT_SYS_NORMAL ||
+       ENT_DbInitHandle(&db_handle, SQLITE_TYPE, NULL, db_path, NULL, NULL, 0) != ENT_SYS_NORMAL ||
+       ENT_DbOpen(db_handle) != ENT_SYS_NORMAL ||
+       ENT_DbBegin(db_handle, ENT_DB_TXN_IMMEDIATE_E) != ENT_SYS_NORMAL)
+    {
+        goto END_OF_ROUTINE;
+    }
+
+    db_cfg = (DB_CFG*)db_handle;
+    if(sqlite3_prepare_v2(db_cfg->dbInstance.sqlite, "SELECT 1;", -1, &stmt, NULL) != SQLITE_OK)
+    {
+        goto END_OF_ROUTINE;
+    }
+
+    iENT_DbTestFailNextRollback();
+    sts = ENT_DbCloseHandle(&db_handle);
+    if(expect_true(sts == ENT_DBS_IN_USE,
+                   "rollback failure with an open statement should make close retryable") != 0 ||
+       expect_true(db_handle != NULL,
+                   "a retryable close failure must preserve the handle") != 0 ||
+       expect_true(db_cfg->handleState == ENT_DB_HANDLE_ACTIVE_E && db_cfg->isInit &&
+                   db_cfg->txnActive == 1,
+                   "a failed rollback must keep txnActive until the caller retries") != 0)
+    {
+        goto END_OF_ROUTINE;
+    }
+
+    if(expect_true(ENT_DbCloseHandle(&db_handle) == ENT_DBS_IN_USE,
+                   "the still-open statement should keep blocking close") != 0 ||
+       expect_true(db_cfg->txnActive == 0,
+                   "a successful rollback retry should clear txnActive") != 0)
+    {
+        goto END_OF_ROUTINE;
+    }
+
+    sqlite3_finalize(stmt);
+    stmt = NULL;
+    if(expect_true(ENT_DbCloseHandle(&db_handle) == ENT_SYS_NORMAL,
+                   "close should succeed after rollback and statement cleanup") != 0 ||
+       expect_true(db_handle == NULL,
+                   "successful close should clear the handle") != 0)
+    {
+        goto END_OF_ROUTINE;
+    }
+    rc = 0;
+
+END_OF_ROUTINE:
+    if(stmt != NULL)
+    {
+        sqlite3_finalize(stmt);
+    }
+    if(db_handle != NULL)
+    {
+        ENT_DbCloseHandle(&db_handle);
+    }
+    ENT_DbClose();
+    cleanup_temp_db_path(db_path);
+    return rc;
+#endif
+}
+
 static int test_db_close_handle_waits_for_active_read(void)
 {
     char db_path[512];
@@ -2010,6 +2088,20 @@ static int test_sqlite_options_apply_and_validate(void)
         goto CLEANUP;
     }
 
+    sqlite.fields = ENT_DB_SQLITE_OPT_CACHE_SIZE;
+    sqlite.cacheSizeKib = 4096;
+    if(expect_true(ENT_DbSetOptions(db_handle, &options) == ENT_DBS_BAD_PARAMS,
+                   "ENT_DbSetOptions should reject a positive cacheSizeKib") != 0)
+    {
+        goto CLEANUP;
+    }
+    sqlite.cacheSizeKib = 0;
+    if(expect_true(ENT_DbSetOptions(db_handle, &options) == ENT_DBS_BAD_PARAMS,
+                   "ENT_DbSetOptions should reject a zero cacheSizeKib") != 0)
+    {
+        goto CLEANUP;
+    }
+
     sqlite.fields = ENT_DB_SQLITE_OPT_JOURNAL_MODE;
     sqlite.journalMode = ENT_DB_SQLITE_JOURNAL_DELETE_E;
     if(expect_true(ENT_DbSetOptions(db_handle, &options) == ENT_SYS_NORMAL,
@@ -2130,6 +2222,11 @@ int main(void)
     }
 
     if(test_sqlite_close_busy_preserves_handle_for_retry() != 0)
+    {
+        return 1;
+    }
+
+    if(test_db_close_rollback_failure_preserves_transaction() != 0)
     {
         return 1;
     }

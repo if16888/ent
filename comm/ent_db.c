@@ -43,6 +43,15 @@ static pthread_mutex_t  sDbMutex = PTHREAD_MUTEX_INITIALIZER;
 long                    sDbNum = 0;
 volatile static bool    sDbMutexInit = false;
 
+#ifdef ENT_DB_TEST_HOOKS
+static int sDbTestFailNextRollback;
+
+void iENT_DbTestFailNextRollback(void)
+{
+    sDbTestFailNextRollback = 1;
+}
+#endif
+
 static MSG_ID_T iENT_DbBackendUnsupported(DB_TYPE dbType)
 {
     IENT_LOG_ERROR("Database backend [%d] is not enabled in this build.\n",dbType);
@@ -822,10 +831,25 @@ ENT_PUBLIC MSG_ID_T ENT_DbCloseHandle(DB_HANDLE* dbHandle)
 
     if(dbCfg->txnActive && dbCfg->isOpen)
     {
+        MSG_ID_T rollbackSts = ENT_SYS_NORMAL;
+
         iENT_DbHandleLock(dbCfg);
-        (void)iENT_DbWriteLocked(dbCfg, "ROLLBACK;", NULL, NULL);
-        dbCfg->txnActive = 0;
-        dbCfg->txnMode = ENT_DB_TXN_DEFERRED_E;
+#ifdef ENT_DB_TEST_HOOKS
+        if(sDbTestFailNextRollback)
+        {
+            sDbTestFailNextRollback = 0;
+            rollbackSts = ENT_DBS_EXEC_FAILED;
+        }
+        else
+#endif
+        {
+            rollbackSts = iENT_DbWriteLocked(dbCfg, "ROLLBACK;", NULL, NULL);
+        }
+        if(rollbackSts == ENT_SYS_NORMAL)
+        {
+            dbCfg->txnActive = 0;
+            dbCfg->txnMode = ENT_DB_TXN_DEFERRED_E;
+        }
         iENT_DbHandleUnlock(dbCfg);
     }
 

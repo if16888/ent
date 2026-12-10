@@ -259,7 +259,9 @@ static int64_t iENT_ThreadNowMs(void)
 {
     struct timespec now;
     clock_gettime(iENT_ThreadCondClockId(), &now);
-    return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+    /* Round up: a positive timeout must not expire early because the
+     * millisecond representation truncated the current fraction. */
+    return (int64_t)now.tv_sec * 1000 + (now.tv_nsec + 999999) / 1000000;
 }
 
 /* Publish callback completion for both native normal exit paths. The
@@ -278,6 +280,7 @@ static void* iENT_ThreadProc(void* data)
 {
     THREAD_DB* thDb = (THREAD_DB*)data;
     void* retVal = NULL;
+    MSG_ID_T waitSts;
     if(thDb == NULL || thDb->thProc == NULL)
     {
         return NULL;
@@ -287,7 +290,12 @@ static void* iENT_ThreadProc(void* data)
     UTL_LockEnter(thDb->doneLock);
     while(thDb->startState == ENT_THREAD_START_PENDING_E)
     {
-        (void)UTL_CVWaitForever(thDb->doneCv, thDb->doneLock, RW_WRITE_E);
+        waitSts = UTL_CVWaitForever(thDb->doneCv, thDb->doneLock, RW_WRITE_E);
+        if(waitSts < 0)
+        {
+            thDb->startState = ENT_THREAD_START_ABORT_E;
+            break;
+        }
     }
     if(thDb->startState == ENT_THREAD_START_ABORT_E)
     {
@@ -835,7 +843,18 @@ ENT_PUBLIC MSG_ID_T ENT_ThreadWaitById(ENT_THREAD_ID* tid,ENT_THREAD handle,int 
         {
             while(!thDb->finished)
             {
-                (void)UTL_CVWaitForever(thDb->doneCv, thDb->doneLock, RW_WRITE_E);
+                sts = UTL_CVWaitForever(thDb->doneCv, thDb->doneLock, RW_WRITE_E);
+                if(sts < 0)
+                {
+                    UTL_LockLeave(thDb->doneLock);
+                    IENT_LOG_WARN("UTL_CVWaitForever failed [%d]\n",sts);
+                    UTL_LockEnter(thCtx->dllLock);
+                    UTL_DllInsHead(&thCtx->dllHeader,(DLL_D_HDR*)thDb);
+                    *tid = thDb;
+                    UTL_LockLeave(thCtx->dllLock);
+                    iENT_ThreadEndCall(thCtx);
+                    return ENT_THRD_WAIT_FAILED;
+                }
             }
         }
         else
@@ -956,7 +975,17 @@ ENT_PUBLIC MSG_ID_T ENT_ThreadClose(ENT_THREAD handle)
         iENT_ThreadTestCloseJoin();
         while(!thDb->finished)
         {
-            (void)UTL_CVWaitForever(thDb->doneCv, thDb->doneLock, RW_WRITE_E);
+            sts = UTL_CVWaitForever(thDb->doneCv, thDb->doneLock, RW_WRITE_E);
+            if(sts < 0)
+            {
+                UTL_LockLeave(thDb->doneLock);
+                IENT_LOG_WARN("UTL_CVWaitForever failed [%d]\n",sts);
+                UTL_LockEnter(thCtx->dllLock);
+                UTL_DllInsHead(&thCtx->dllHeader,(DLL_D_HDR*)thDb);
+                thCtx->state = ENT_TH_STATE_ACTIVE_E;
+                UTL_LockLeave(thCtx->dllLock);
+                return ENT_THRD_WAIT_FAILED;
+            }
         }
         UTL_LockLeave(thDb->doneLock);
         sts = pthread_join(thDb->thId,&retVal);

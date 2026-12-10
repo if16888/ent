@@ -215,6 +215,10 @@ MSG_ID_T ENT_DbPgSQLWriteParams(void* dbHandle,
                                 void* userData);
 #endif
 
+#ifdef ENT_DB_TEST_HOOKS
+void iENT_DbTestFailNextRollback(void);
+#endif
+
 extern long sDbNum;
 
 #endif
