@@ -6,6 +6,10 @@ This document records the current lifecycle contract for the low-level thread, l
 
 ### `UTL_LockClose()` / `UTL_CVClose()`
 
+`UTL_LockInit*` and `UTL_CVInit` validate the output pointer and clear it to
+`NULL` before allocating. A failed initialization leaves the caller-owned
+handle `NULL`; only a fully initialized object is published.
+
 `UTL_LockClose(&lock)` and `UTL_CVClose(&cv)` are the only close APIs.
 
 ```c

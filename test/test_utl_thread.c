@@ -16,6 +16,10 @@
 
 ENT_CTX gEntCtx;
 
+#ifdef ENT_UTL_THREAD_TEST_HOOKS
+void iENT_UtlThreadTestFailNextAlloc(void);
+#endif
+
 #ifndef _WIN32
 static int s_clock_gettime_call_count = 0;
 static struct timespec s_last_timedwait_deadline;
@@ -235,6 +239,59 @@ static int test_rw_lock_init_propagates_rwlock_init_failure(void)
 
     return expect_true(lock == NULL, "UTL_LockInitEx should clear the output pointer when rwlock initialization fails");
 #endif
+}
+
+static int test_init_allocation_failure_clears_handles(void)
+{
+    UTL_LOCK lock = (UTL_LOCK)0x1;
+    UTL_CV cv = (UTL_CV)0x1;
+
+    iENT_UtlThreadTestFailNextAlloc();
+    if(expect_true(UTL_LockInit(&lock, "mutex") == ENT_UTHD_ALLOC_FAILED,
+                   "UTL_LockInit should report allocation failure") != 0)
+    {
+        return 1;
+    }
+    if(expect_true(lock == NULL,
+                   "UTL_LockInit should clear the mutex handle on allocation failure") != 0)
+    {
+        return 1;
+    }
+
+    lock = (UTL_LOCK)0x1;
+    iENT_UtlThreadTestFailNextAlloc();
+    if(expect_true(UTL_LockInitEx(&lock, "rw", LOCK_RW_E) == ENT_UTHD_ALLOC_FAILED,
+                   "UTL_LockInitEx should report RW lock allocation failure") != 0)
+    {
+        return 1;
+    }
+    if(expect_true(lock == NULL,
+                   "UTL_LockInitEx should clear the RW handle on allocation failure") != 0)
+    {
+        return 1;
+    }
+
+    lock = (UTL_LOCK)0x1;
+    iENT_UtlThreadTestFailNextAlloc();
+    if(expect_true(UTL_LockInitEx(&lock, "spin", LOCK_SPIN_E) == ENT_UTHD_ALLOC_FAILED,
+                   "UTL_LockInitEx should report spin lock allocation failure") != 0)
+    {
+        return 1;
+    }
+    if(expect_true(lock == NULL,
+                   "UTL_LockInitEx should clear the spin handle on allocation failure") != 0)
+    {
+        return 1;
+    }
+
+    iENT_UtlThreadTestFailNextAlloc();
+    if(expect_true(UTL_CVInit(&cv, "cv") == ENT_UTHD_ALLOC_FAILED,
+                   "UTL_CVInit should report allocation failure") != 0)
+    {
+        return 1;
+    }
+    return expect_true(cv == NULL,
+                       "UTL_CVInit should clear the CV handle on allocation failure");
 }
 
 static int test_mutex_lock_roundtrip_succeeds(void)
@@ -531,6 +588,7 @@ int main(void)
     failures += test_lock_init_ex_rejects_unknown_type();
     failures += test_lock_init_propagates_mutex_init_failure();
     failures += test_rw_lock_init_propagates_rwlock_init_failure();
+    failures += test_init_allocation_failure_clears_handles();
     failures += test_mutex_lock_roundtrip_succeeds();
     failures += test_rw_lock_read_roundtrip_succeeds();
     failures += test_rw_lock_requires_explicit_enter_and_leave_mode();

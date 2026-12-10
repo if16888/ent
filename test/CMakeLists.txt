@@ -179,6 +179,8 @@ add_executable(
   ../comm/utl_thread.c
 )
 
+target_compile_definitions(test_utl_thread PRIVATE ENT_UTL_THREAD_TEST_HOOKS=1)
+
 target_include_directories(
   test_utl_thread
   PRIVATE
