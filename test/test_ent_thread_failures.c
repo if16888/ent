@@ -59,6 +59,8 @@ MSG_ID_T ENT_LogDebug(ENT_LOG logHandle, const char* format, ...){(void)logHandl
 #define UTL_CVInit mock_UTL_CVInit
 #define UTL_CVClose mock_UTL_CVClose
 #define UTL_CVWait mock_UTL_CVWait
+#define UTL_CVWaitFor mock_UTL_CVWaitFor
+#define UTL_CVWaitForever mock_UTL_CVWaitForever
 #define UTL_CVWakeAll mock_UTL_CVWakeAll
 #define UTL_DllInitHead mock_UTL_DllInitHead
 #define UTL_DllInsHead mock_UTL_DllInsHead
@@ -70,10 +72,6 @@ MSG_ID_T ENT_LogDebug(ENT_LOG logHandle, const char* format, ...){(void)logHandl
 #define WaitForSingleObject mock_WaitForSingleObject
 #define CloseHandle mock_CloseHandle
 #else
-#define pthread_mutex_init mock_pthread_mutex_init
-#define pthread_mutex_destroy mock_pthread_mutex_destroy
-#define pthread_cond_init mock_pthread_cond_init
-#define pthread_cond_destroy mock_pthread_cond_destroy
 #define pthread_create mock_pthread_create
 #define pthread_join mock_pthread_join
 #endif
@@ -132,6 +130,23 @@ static MSG_ID_T mock_UTL_CVWait(UTL_CV cv,UTL_LOCK lock,int ms,UTL_LOCK_RW_TYPE_
     (void)cv;
     (void)lock;
     (void)ms;
+    (void)rwType;
+    return ENT_SYS_NORMAL;
+}
+
+static MSG_ID_T mock_UTL_CVWaitFor(UTL_CV cv,UTL_LOCK lock,int timeoutMs,UTL_LOCK_RW_TYPE_T rwType)
+{
+    (void)cv;
+    (void)lock;
+    (void)timeoutMs;
+    (void)rwType;
+    return ENT_SYS_NORMAL;
+}
+
+static MSG_ID_T mock_UTL_CVWaitForever(UTL_CV cv,UTL_LOCK lock,UTL_LOCK_RW_TYPE_T rwType)
+{
+    (void)cv;
+    (void)lock;
     (void)rwType;
     return ENT_SYS_NORMAL;
 }
@@ -206,32 +221,6 @@ static MSG_ID_T mock_UTL_DllRemCurr(DLL_D_HDR* curr, DLL_D_HDR** out)
 }
 
 #ifndef _WIN32
-static int mock_pthread_mutex_init(pthread_mutex_t* mutex, const pthread_mutexattr_t* attr)
-{
-    (void)mutex;
-    (void)attr;
-    return 0;
-}
-
-static int mock_pthread_mutex_destroy(pthread_mutex_t* mutex)
-{
-    (void)mutex;
-    return 0;
-}
-
-static int mock_pthread_cond_init(pthread_cond_t* cond, const pthread_condattr_t* attr)
-{
-    (void)cond;
-    (void)attr;
-    return 0;
-}
-
-static int mock_pthread_cond_destroy(pthread_cond_t* cond)
-{
-    (void)cond;
-    return 0;
-}
-
 static int mock_pthread_create(pthread_t* thread, const pthread_attr_t* attr, void* (*start_routine)(void*), void* arg)
 {
     (void)attr;
