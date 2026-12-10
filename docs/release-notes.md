@@ -1,5 +1,14 @@
 # Unreleased core fixes
 
+- `ENT_DbCloseHandle` only clears `txnActive` when the pre-close `ROLLBACK`
+  succeeds. If the backend close is retryable after a rollback failure, the
+  restored handle still owns the transaction and the caller can retry close.
+- SQLite `cacheSizeKib` is negative-KiB only, matching SQLite's negative
+  `cache_size` form. Zero or positive values now return `ENT_DBS_BAD_PARAMS`
+  instead of being passed through with page-count semantics.
+- POSIX joinable-thread wait/close detects `UTL_CVWaitForever` failure, restores
+  the retryable tid/record state, and rounds positive timeouts up to the next
+  millisecond so a 1 ms wait is not shortened by truncation.
 - Concurrent `ENT_LogCtxInitHandle` calls reserve the empty context before
   allocating a handle. Only one initializer succeeds; failures release their
   reservation for retry. Explicit logger output slots are cleared on failure;
