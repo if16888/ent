@@ -106,6 +106,11 @@ business result, use caller-owned data with the appropriate synchronization
 and lifetime. These normal completion semantics do not introduce a
 cancellation contract.
 
+If the completion wait itself fails, `ENT_ThreadWaitById` preserves the tid and
+returns `ENT_THRD_WAIT_FAILED`; `ENT_ThreadClose` re-registers the record and
+restores `ACTIVE` before returning the same status. Positive timeouts round up
+to the next millisecond so they do not expire early.
+
 ## Thread pool
 
 ### `UTL_TPoolSubmit()` (preferred)
