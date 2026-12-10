@@ -125,27 +125,17 @@ static MSG_ID_T iENT_DbLifecycleInit(DB_CFG* dbCfg)
 
 static void iENT_DbLifecycleDestroy(DB_CFG* dbCfg)
 {
-    MSG_ID_T sts;
-
     if(dbCfg == NULL)
     {
         return;
     }
     if(dbCfg->lifecycleCv != NULL)
     {
-        sts = UTL_CVClose(&dbCfg->lifecycleCv);
-        if(sts < 0)
-        {
-            IENT_LOG_WARN("UTL_CVClose failed for DB lifecycle cv, sts [%d].\n", sts);
-        }
+        (void)UTL_CVClose(&dbCfg->lifecycleCv);
     }
     if(dbCfg->lifecycleCs != NULL)
     {
-        sts = UTL_LockClose(&dbCfg->lifecycleCs);
-        if(sts < 0)
-        {
-            IENT_LOG_WARN("UTL_LockClose failed for DB lifecycle lock, sts [%d].\n", sts);
-        }
+        (void)UTL_LockClose(&dbCfg->lifecycleCs);
     }
 }
 
@@ -717,7 +707,6 @@ ENT_PUBLIC MSG_ID_T  ENT_DbInitHandle(DB_HANDLE* pdbHandle,
     sts = UTL_LockInit(&dbCfg->cs, "ent-db-handle");
     if(sts < 0)
     {
-        IENT_LOG_ERROR("UTL_LockInit failed for DB handle lock.\n");
         sts = ENT_UTHD_INIT_FAILED;
         goto END_OF_ROUTINE;
     }
@@ -885,11 +874,7 @@ ENT_PUBLIC MSG_ID_T ENT_DbCloseHandle(DB_HANDLE* dbHandle)
     iENT_DbFreeConfigStrings(dbCfg);
     if(dbCfg->cs != NULL)
     {
-        MSG_ID_T lockSts = UTL_LockClose(&dbCfg->cs);
-        if(lockSts < 0)
-        {
-            IENT_LOG_WARN("UTL_LockClose failed for DB handle lock, sts [%d].\n", lockSts);
-        }
+        (void)UTL_LockClose(&dbCfg->cs);
     }
     if(sDbNum > 0)
     {
