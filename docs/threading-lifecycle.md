@@ -46,6 +46,16 @@ Callback latency can still increase under scheduler contention; this is
 not a hard real-time guarantee. Linux microsecond RT timers use a separate
 scheduler and are unchanged.
 
+## Internal consumers
+
+`ent_db.c` uses `UTL_LOCK` / `UTL_CV` for per-handle serialization and the
+handle close-drain condition variable. The process-wide DB service bootstrap
+lock remains a statically initialized native lock: it must exist before the
+first `UTL_LOCK` can be allocated, and service init must be serialized before
+per-handle resources exist. `ent_log` likewise keeps native locks on its
+bootstrap and error-reporting paths so that a failed UTL allocation can still
+be logged without re-entering the logging subsystem.
+
 ## Thread handles
 
 ### `ENT_ThreadClose()`

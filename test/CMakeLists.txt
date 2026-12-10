@@ -429,7 +429,8 @@ if(ENT_SQLITE_FOUND)
     test_runtime_stub.c
     ../comm/ent_db.c
     ../comm/ent_db_mysql.c
-    ../comm/ent_db_pgsql.c)
+    ../comm/ent_db_pgsql.c
+    ../comm/utl_thread.c)
   target_compile_definitions(test_ent_db_common PRIVATE LINKING_LIBENT)
   target_include_directories(test_ent_db_common PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../inc

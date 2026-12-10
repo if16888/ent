@@ -21,14 +21,9 @@
 #include <stdlib.h>
 #include <stddef.h>
 
-#ifdef _WIN32
-#include <windows.h>
-#else
-#include <pthread.h>
-#endif
-
 #include "ent_db.h"
 #include "ent_types.h"
+#include "ent_utility.h"
 
 #ifndef ENT_ENABLE_SQLITE
 #define ENT_ENABLE_SQLITE 1
@@ -85,15 +80,9 @@ typedef struct DB_CFG
     char* database;
     int portNo;
     bool isInit;
-#ifdef _WIN32
-    CRITICAL_SECTION cs;
-    CRITICAL_SECTION lifecycleCs;
-    CONDITION_VARIABLE lifecycleCv;
-#else
-    pthread_mutex_t cs;
-    pthread_mutex_t lifecycleCs;
-    pthread_cond_t lifecycleCv;
-#endif
+    UTL_LOCK cs;
+    UTL_LOCK lifecycleCs;
+    UTL_CV lifecycleCv;
     bool isOpen;
     DB_HANDLE_STATE_E handleState;
     long activeOps;
