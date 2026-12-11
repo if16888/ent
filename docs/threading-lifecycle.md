@@ -58,7 +58,11 @@ lock remains a statically initialized native lock: it must exist before the
 first `UTL_LOCK` can be allocated, and service init must be serialized before
 per-handle resources exist. `ent_log` likewise keeps native locks on its
 bootstrap and error-reporting paths so that a failed UTL allocation can still
-be logged without re-entering the logging subsystem.
+be logged without re-entering the logging subsystem. `ent_init.c` likewise
+keeps its process-wide runtime lock native: it serializes the first log-service
+initialization and the shared real-time memory counters before any UTL handle
+exists. Migrating it would require a separate native once and a try-lock path
+without changing the public contract.
 
 `ent_thread.c` uses `UTL_LOCK` / `UTL_CV` for the joinable-thread start barrier
 on both POSIX and Windows. POSIX completion also uses UTL; Windows completion
