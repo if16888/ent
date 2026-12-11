@@ -154,6 +154,13 @@ static MSG_ID_T mock_UTL_CVWaitForever(UTL_CV cv,UTL_LOCK lock,UTL_LOCK_RW_TYPE_
 static MSG_ID_T mock_UTL_CVWakeAll(UTL_CV cv)
 {
     (void)cv;
+#ifdef _WIN32
+    s_wrapper_calls++;
+    if(s_saved_start_routine != NULL)
+    {
+        s_saved_start_routine(s_saved_param);
+    }
+#endif
     return ENT_SYS_NORMAL;
 }
 

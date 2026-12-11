@@ -38,9 +38,9 @@ typedef struct THREAD_DB
     DWORD          thId;
     PTHREAD_START_ROUTINE thProc;
     void*          thData;
-    CRITICAL_SECTION startLock;
-    CONDITION_VARIABLE startCv;
-    LONG           startState;
+    UTL_LOCK       startLock;
+    UTL_CV         startCv;
+    int            startState;
 #else
     void*          thHandle;
     pthread_t      thId;
@@ -136,16 +136,22 @@ static void iENT_ThreadTestReaped(void)
 static DWORD WINAPI iENT_ThreadProc(void* data)
 {
     THREAD_DB* thDb = (THREAD_DB*)data;
-    LONG state;
+    MSG_ID_T waitSts;
+    int state;
 
     iENT_ThreadTestBeforeStart();
-    EnterCriticalSection(&thDb->startLock);
+    UTL_LockEnter(thDb->startLock);
     while(thDb->startState == ENT_THREAD_START_PENDING_E)
     {
-        SleepConditionVariableCS(&thDb->startCv, &thDb->startLock, INFINITE);
+        waitSts = UTL_CVWaitForever(thDb->startCv, thDb->startLock, RW_WRITE_E);
+        if(waitSts < 0)
+        {
+            thDb->startState = ENT_THREAD_START_ABORT_E;
+            break;
+        }
     }
     state = thDb->startState;
-    LeaveCriticalSection(&thDb->startLock);
+    UTL_LockLeave(thDb->startLock);
     if(state != ENT_THREAD_START_RUN_E)
     {
         return 0;
@@ -417,14 +423,30 @@ ENT_PUBLIC MSG_ID_T ENT_ThreadCreate(ENT_THREAD_ID* tid,ENT_THREAD handle,PTHREA
     
      tmp->thProc = thProc;
      tmp->thData = thData;
-     InitializeCriticalSection(&tmp->startLock);
-     InitializeConditionVariable(&tmp->startCv);
+     tmp->startLock = NULL;
+     tmp->startCv = NULL;
+     sts = UTL_LockInit(&tmp->startLock, "ent-thread-start");
+     if(sts < 0)
+     {
+        free(tmp);
+        iENT_ThreadEndCall(thCtx);
+        return ENT_THRD_CREATE_FAILED;
+     }
+     sts = UTL_CVInit(&tmp->startCv, "ent-thread-start");
+     if(sts < 0)
+     {
+        (void)UTL_LockClose(&tmp->startLock);
+        free(tmp);
+        iENT_ThreadEndCall(thCtx);
+        return ENT_THRD_CREATE_FAILED;
+     }
      tmp->startState = ENT_THREAD_START_PENDING_E;
      tmpHandle = CreateThread(NULL,0,iENT_ThreadProc,tmp,0,&tmp->thId);
      if(tmpHandle == NULL)
      {
         IENT_LOG_ERROR("CreateThread failed,error code %u\n",GetLastError());
-        DeleteCriticalSection(&tmp->startLock);
+        (void)UTL_CVClose(&tmp->startCv);
+        (void)UTL_LockClose(&tmp->startLock);
         free(tmp);
         iENT_ThreadEndCall(thCtx);
         return ENT_THRD_CREATE_FAILED;
@@ -436,16 +458,17 @@ ENT_PUBLIC MSG_ID_T ENT_ThreadCreate(ENT_THREAD_ID* tid,ENT_THREAD handle,PTHREA
      UTL_LockLeave(thCtx->dllLock);
       if(sts < 0)
       {
-         EnterCriticalSection(&tmp->startLock);
+         UTL_LockEnter(tmp->startLock);
          tmp->startState = ENT_THREAD_START_ABORT_E;
-         LeaveCriticalSection(&tmp->startLock);
-         WakeConditionVariable(&tmp->startCv);
+         UTL_LockLeave(tmp->startLock);
+         UTL_CVWakeAll(tmp->startCv);
          WaitForSingleObject(tmp->thHandle, INFINITE);
          CloseHandle(tmp->thHandle);
          tmp->thHandle = NULL;
          tmp->thId = 0;
          tmp->tag = 0x0;
-         DeleteCriticalSection(&tmp->startLock);
+         (void)UTL_CVClose(&tmp->startCv);
+         (void)UTL_LockClose(&tmp->startLock);
          free(tmp);
         iENT_ThreadEndCall(thCtx);
          return ENT_THRD_CREATE_FAILED;
@@ -454,10 +477,10 @@ ENT_PUBLIC MSG_ID_T ENT_ThreadCreate(ENT_THREAD_ID* tid,ENT_THREAD handle,PTHREA
      {
          *tid = tmp;
      }
-      EnterCriticalSection(&tmp->startLock);
+      UTL_LockEnter(tmp->startLock);
       tmp->startState = ENT_THREAD_START_RUN_E;
-      LeaveCriticalSection(&tmp->startLock);
-      WakeConditionVariable(&tmp->startCv);
+      UTL_LockLeave(tmp->startLock);
+      UTL_CVWakeAll(tmp->startCv);
     iENT_ThreadEndCall(thCtx);
     return ENT_SYS_NORMAL;
 }
@@ -548,8 +571,9 @@ ENT_PUBLIC MSG_ID_T ENT_ThreadWaitById(ENT_THREAD_ID* tid,ENT_THREAD handle,int 
         thDb->thHandle = NULL;
         thDb->thId = 0;
         thDb->tag  = 0x0;
-        DeleteCriticalSection(&thDb->startLock);
     }
+    (void)UTL_CVClose(&thDb->startCv);
+    (void)UTL_LockClose(&thDb->startLock);
     free(thDb);
     iENT_ThreadTestReaped();
     iENT_ThreadEndCall(thCtx);
@@ -631,8 +655,9 @@ ENT_PUBLIC MSG_ID_T ENT_ThreadClose(ENT_THREAD handle)
             thDb->thHandle = NULL;
             thDb->thId = 0;
             thDb->tag = 0x0;
-            DeleteCriticalSection(&thDb->startLock);
         }
+        (void)UTL_CVClose(&thDb->startCv);
+        (void)UTL_LockClose(&thDb->startLock);
         free(thDb);
         iENT_ThreadTestReaped();
     }
