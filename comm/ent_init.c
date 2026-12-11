@@ -68,6 +68,9 @@ extern int ENT_InitTestSetSchedParam(pthread_t thread,
 ENT_CTX gEntCtx;
 static ENT_THREAD_LOCAL ENT_CTX* sEntActiveCtx = NULL;
 
+/* Bootstrap lock for the global log-service and RT-memory state. It must
+ * exist before the first UTL handle can be allocated, so it keeps static
+ * native storage. Per-runtime synchronization uses UTL. */
 #ifdef _WIN32
 static SRWLOCK sEntRuntimeLock = SRWLOCK_INIT;
 static void iENT_RuntimeLock(void)
