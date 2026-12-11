@@ -16,6 +16,9 @@
   journal-mode `sqlite3_finalize()` failures as `ENT_DBS_EXEC_FAILED`.
 - All UTL lock and condition-variable init APIs clear the caller's output
   handle before allocation; allocation failure leaves it NULL.
+- `ent_thread` uses `UTL_LOCK` / `UTL_CV` for the Windows joinable-thread start
+  barrier as well; Windows completion still waits on the native thread handle.
+  No public API or lifecycle contract changes.
 - Concurrent `ENT_LogCtxInitHandle` calls reserve the empty context before
   allocating a handle. Only one initializer succeeds; failures release their
   reservation for retry. Explicit logger output slots are cleared on failure;
