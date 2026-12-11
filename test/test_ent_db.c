@@ -1580,6 +1580,48 @@ static int test_sqlite_write_rejects_invalid_sql(void)
                        "ENT_DbClose should close the DB service after the invalid SQL test");
 }
 
+static int test_sqlite_result_text_conversion_failure(void)
+{
+#if !ENT_ENABLE_SQLITE || !ENT_SQLITE_FOUND
+    return 0;
+#else
+    DB_HANDLE db_handle = NULL;
+    DB_READ_CAPTURE capture;
+    MSG_ID_T sts;
+    int rc = 1;
+
+    memset(&capture, 0, sizeof(capture));
+    if(reset_db_service() != ENT_SYS_NORMAL ||
+       ENT_DbInitHandle(&db_handle, SQLITE_TYPE, NULL, ":memory:", NULL, NULL, 0) != ENT_SYS_NORMAL ||
+       ENT_DbOpen(db_handle) != ENT_SYS_NORMAL ||
+       ENT_DbWrite(db_handle, "CREATE TABLE test_name(name TEXT NOT NULL);", NULL, NULL) != ENT_SYS_NORMAL ||
+       ENT_DbWrite(db_handle, "INSERT INTO test_name(name) VALUES('alice');", NULL, NULL) != ENT_SYS_NORMAL)
+    {
+        goto END_OF_ROUTINE;
+    }
+
+    iENT_DbSqliteTestFailNextText();
+    sts = ENT_DbReadParams(db_handle, "SELECT name FROM test_name;", NULL, 0,
+                           capture_single_name_row, &capture);
+    if(expect_true(sts == ENT_DBS_ALLOC_FAILED,
+                   "a non-NULL cell text conversion failure should fail the read") != 0 ||
+       expect_true(capture.called == 0,
+                   "a text conversion failure must not invoke the result callback") != 0)
+    {
+        goto END_OF_ROUTINE;
+    }
+    rc = 0;
+
+END_OF_ROUTINE:
+    if(db_handle != NULL)
+    {
+        ENT_DbCloseHandle(&db_handle);
+    }
+    ENT_DbClose();
+    return rc;
+#endif
+}
+
 static int test_sqlite_read_rejects_callback_without_user_data(void)
 {
     char db_path[512];
@@ -2088,6 +2130,15 @@ static int test_sqlite_options_apply_and_validate(void)
         goto CLEANUP;
     }
 
+    sqlite.fields = ENT_DB_SQLITE_OPT_BUSY_TIMEOUT;
+    sqlite.busyTimeoutMs = 100;
+    iENT_DbSqliteTestFailNextBusyTimeout();
+    if(expect_true(ENT_DbSetOptions(db_handle, &options) == ENT_DBS_EXEC_FAILED,
+                   "ENT_DbSetOptions should propagate busy_timeout failures") != 0)
+    {
+        goto CLEANUP;
+    }
+
     sqlite.fields = ENT_DB_SQLITE_OPT_CACHE_SIZE;
     sqlite.cacheSizeKib = 4096;
     if(expect_true(ENT_DbSetOptions(db_handle, &options) == ENT_DBS_BAD_PARAMS,
@@ -2262,6 +2313,11 @@ int main(void)
     }
 
     if(test_sqlite_read_rejects_callback_without_user_data() != 0)
+    {
+        return 1;
+    }
+
+    if(test_sqlite_result_text_conversion_failure() != 0)
     {
         return 1;
     }

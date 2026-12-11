@@ -217,6 +217,8 @@ MSG_ID_T ENT_DbPgSQLWriteParams(void* dbHandle,
 
 #ifdef ENT_DB_TEST_HOOKS
 void iENT_DbTestFailNextRollback(void);
+void iENT_DbSqliteTestFailNextText(void);
+void iENT_DbSqliteTestFailNextBusyTimeout(void);
 #endif
 
 extern long sDbNum;

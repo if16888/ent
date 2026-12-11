@@ -9,6 +9,13 @@
 - POSIX joinable-thread wait/close detects `UTL_CVWaitForever` failure, restores
   the retryable tid/record state, and rounds positive timeouts up to the next
   millisecond so a 1 ms wait is not shortened by truncation.
+- SQLite parameterized result materialization now treats a NULL
+  `sqlite3_column_text()` for a non-NULL cell as `ENT_DBS_ALLOC_FAILED` and
+  does not invoke the result callback with a fabricated empty string.
+- SQLite session options now report `sqlite3_busy_timeout()` failures and
+  journal-mode `sqlite3_finalize()` failures as `ENT_DBS_EXEC_FAILED`.
+- All UTL lock and condition-variable init APIs clear the caller's output
+  handle before allocation; allocation failure leaves it NULL.
 - Concurrent `ENT_LogCtxInitHandle` calls reserve the empty context before
   allocating a handle. Only one initializer succeeds; failures release their
   reservation for retry. Explicit logger output slots are cleared on failure;

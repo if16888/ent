@@ -75,6 +75,27 @@ typedef struct
 #endif
 } UTL_TH_CV;
 
+#ifdef ENT_UTL_THREAD_TEST_HOOKS
+static int sUtlTestFailNextAlloc;
+
+void iENT_UtlThreadTestFailNextAlloc(void)
+{
+    sUtlTestFailNextAlloc = 1;
+}
+#endif
+
+static void* iUTL_Alloc(size_t size)
+{
+#ifdef ENT_UTL_THREAD_TEST_HOOKS
+    if(sUtlTestFailNextAlloc)
+    {
+        sUtlTestFailNextAlloc = 0;
+        return NULL;
+    }
+#endif
+    return malloc(size);
+}
+
 static MSG_ID_T iUTL_MapLockSts(MSG_ID_T sts)
 {
     if(sts >= 0)
@@ -143,7 +164,7 @@ ENT_PUBLIC MSG_ID_T UTL_LockInit(UTL_LOCK* lock,const char* name)
     }
     *lock = NULL;
 
-    UTL_TH_LOCK* tmp = (UTL_TH_LOCK*)malloc(sizeof(UTL_TH_LOCK));
+    UTL_TH_LOCK* tmp = (UTL_TH_LOCK*)iUTL_Alloc(sizeof(UTL_TH_LOCK));
     if(tmp == NULL)
     {
         IENT_LOG_ERROR("lock malloc is null\n");
@@ -170,7 +191,9 @@ ENT_PUBLIC MSG_ID_T UTL_LockInit(UTL_LOCK* lock,const char* name)
 static MSG_ID_T iUTL_LockInitRW(UTL_LOCK* lock,const char* name)
 {
     (void)name;
-    UTL_TH_LOCK* tmp = (UTL_TH_LOCK*)malloc(sizeof(UTL_TH_LOCK));
+    UTL_TH_LOCK* tmp;
+    *lock = NULL;
+    tmp = (UTL_TH_LOCK*)iUTL_Alloc(sizeof(UTL_TH_LOCK));
     if(tmp == NULL)
     {
         IENT_LOG_ERROR("lock malloc is null\n");
@@ -197,7 +220,9 @@ static MSG_ID_T iUTL_LockInitRW(UTL_LOCK* lock,const char* name)
 static MSG_ID_T iUTL_LockInitSpin(UTL_LOCK* lock,const char* name)
 {
     (void)name;
-    UTL_TH_LOCK* tmp = (UTL_TH_LOCK*)malloc(sizeof(UTL_TH_LOCK));
+    UTL_TH_LOCK* tmp;
+    *lock = NULL;
+    tmp = (UTL_TH_LOCK*)iUTL_Alloc(sizeof(UTL_TH_LOCK));
     if(tmp == NULL)
     {
         IENT_LOG_ERROR("lock malloc is null\n");
@@ -239,6 +264,7 @@ ENT_PUBLIC MSG_ID_T UTL_LockInitEx(UTL_LOCK* lock,const char* name,UTL_LOCK_TYPE
         IENT_LOG_ERROR("lock handle is null\n");
         return ENT_UTHD_INVALID_ARGUMENT;
     }
+    *lock = NULL;
 
     switch(type)
     {
@@ -625,8 +651,9 @@ ENT_PUBLIC MSG_ID_T UTL_CVInit(UTL_CV* cv,const char* name)
         IENT_LOG_ERROR("cv handle is null\n");
         return ENT_UTHD_INVALID_ARGUMENT;
     }
+    *cv = NULL;
 
-    UTL_TH_CV* tmp = (UTL_TH_CV*)malloc(sizeof(UTL_TH_CV));
+    UTL_TH_CV* tmp = (UTL_TH_CV*)iUTL_Alloc(sizeof(UTL_TH_CV));
     if(tmp == NULL)
     {
         IENT_LOG_ERROR("cv malloc is null\n");
