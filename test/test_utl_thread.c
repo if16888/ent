@@ -20,6 +20,28 @@ ENT_CTX gEntCtx;
 void iENT_UtlThreadTestFailNextAlloc(void);
 #endif
 
+#ifdef _WIN32
+typedef struct CV_WAKE_CTX
+{
+    UTL_LOCK lock;
+    UTL_CV cv;
+    volatile LONG ready;
+    volatile LONG woken;
+} CV_WAKE_CTX;
+
+static DWORD WINAPI cv_wake_thread(void* data)
+{
+    CV_WAKE_CTX* ctx = (CV_WAKE_CTX*)data;
+
+    UTL_LockEnter(ctx->lock);
+    InterlockedExchange(&ctx->ready, 1);
+    (void)UTL_CVWaitForever(ctx->cv, ctx->lock, RW_WRITE_E);
+    UTL_LockLeave(ctx->lock);
+    InterlockedExchange(&ctx->woken, 1);
+    return 0;
+}
+#endif
+
 #ifndef _WIN32
 static int s_clock_gettime_call_count = 0;
 static struct timespec s_last_timedwait_deadline;
@@ -461,6 +483,94 @@ static int test_cv_close_closes_and_nulls_handle(void)
                        "UTL_CVClose should reject a NULL handle pointer");
 }
 
+static int test_cv_timeout_and_wake(void)
+{
+#ifdef _WIN32
+    UTL_LOCK lock = NULL;
+    UTL_CV cv = NULL;
+    CV_WAKE_CTX ctx;
+    HANDLE thread = NULL;
+    DWORD waitSts;
+    MSG_ID_T sts;
+    int rc = 1;
+    int index;
+
+    if(expect_true(UTL_LockInit(&lock, "cv-timeout") == 0,
+                   "UTL_LockInit should create a lock for CV timeout checks") != 0)
+    {
+        return 1;
+    }
+    if(expect_true(UTL_CVInit(&cv, "cv-timeout") == 0,
+                   "UTL_CVInit should create a CV for timeout checks") != 0)
+    {
+        UTL_LockClose(&lock);
+        return 1;
+    }
+
+    UTL_LockEnter(lock);
+    sts = UTL_CVWaitFor(cv, lock, 10, RW_WRITE_E);
+    UTL_LockLeave(lock);
+    if(expect_true(sts == ENT_UTHD_WAIT_TIMEOUT,
+                   "UTL_CVWaitFor should report a Windows timeout") != 0)
+    {
+        goto CLEANUP;
+    }
+
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.lock = lock;
+    ctx.cv = cv;
+    thread = CreateThread(NULL, 0, cv_wake_thread, &ctx, 0, NULL);
+    if(expect_true(thread != NULL,
+                   "CV wake helper thread should start") != 0)
+    {
+        goto CLEANUP;
+    }
+    for(index = 0; index < 5000 &&
+        InterlockedCompareExchange(&ctx.ready, 0, 0) == 0; ++index)
+    {
+        Sleep(1);
+    }
+    if(expect_true(ctx.ready != 0,
+                   "CV wake helper should enter its wait") != 0)
+    {
+        goto CLEANUP;
+    }
+
+    /* Holding the lock proves the helper released it inside the wait before
+     * the wake, so the wake cannot be lost in the ready/wait gap. */
+    UTL_LockEnter(lock);
+    UTL_CVWakeAll(cv);
+    UTL_LockLeave(lock);
+    waitSts = WaitForSingleObject(thread, 5000);
+    if(expect_true(waitSts == WAIT_OBJECT_0,
+                   "CV wake helper should leave the wait after a wake") != 0)
+    {
+        goto CLEANUP;
+    }
+    CloseHandle(thread);
+    thread = NULL;
+    if(expect_true(InterlockedCompareExchange(&ctx.woken, 0, 0) != 0,
+                   "CV wake helper should complete after the wake") != 0)
+    {
+        goto CLEANUP;
+    }
+    rc = 0;
+
+CLEANUP:
+    if(thread != NULL)
+    {
+        UTL_CVWakeAll(cv);
+        WaitForSingleObject(thread, 5000);
+        CloseHandle(thread);
+    }
+    UTL_CVClose(&cv);
+    UTL_LockClose(&lock);
+    return rc;
+#else
+    return 0;
+#endif
+}
+
 static int test_cv_wake_and_wake_all_reject_null(void)
 {
     if(expect_true(UTL_CVWake(NULL) == ENT_UTHD_INVALID_ARGUMENT, "UTL_CVWake should reject NULL") != 0)
@@ -596,6 +706,7 @@ int main(void)
     failures += test_cv_wait_rejects_spin_lock();
     failures += test_cv_close_closes_and_nulls_handle();
     failures += test_cv_wake_and_wake_all_reject_null();
+    failures += test_cv_timeout_and_wake();
     failures += test_cv_wait_uses_monotonic_deadline_and_normalized_timespec();
 
     if(failures != 0)
