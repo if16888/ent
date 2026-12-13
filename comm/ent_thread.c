@@ -241,6 +241,7 @@ static MSG_ID_T iENT_ThreadRecordDestroySync(THREAD_DB* thDb)
         sts = UTL_CVClose(&thDb->startCv);
         if(sts < 0)
         {
+            IENT_LOG_WARN("UTL_CVClose failed for thread start cv, sts [%d].\n", sts);
             return ENT_THRD_LOCK_FAILED;
         }
     }
@@ -249,6 +250,7 @@ static MSG_ID_T iENT_ThreadRecordDestroySync(THREAD_DB* thDb)
         sts = UTL_LockClose(&thDb->startLock);
         if(sts < 0)
         {
+            IENT_LOG_WARN("UTL_LockClose failed for thread start lock, sts [%d].\n", sts);
             return ENT_THRD_LOCK_FAILED;
         }
     }
@@ -258,6 +260,7 @@ static MSG_ID_T iENT_ThreadRecordDestroySync(THREAD_DB* thDb)
         sts = UTL_CVClose(&thDb->doneCv);
         if(sts < 0)
         {
+            IENT_LOG_WARN("UTL_CVClose failed for thread done cv, sts [%d].\n", sts);
             return ENT_THRD_LOCK_FAILED;
         }
     }
@@ -266,6 +269,7 @@ static MSG_ID_T iENT_ThreadRecordDestroySync(THREAD_DB* thDb)
         sts = UTL_LockClose(&thDb->doneLock);
         if(sts < 0)
         {
+            IENT_LOG_WARN("UTL_LockClose failed for thread done lock, sts [%d].\n", sts);
             return ENT_THRD_LOCK_FAILED;
         }
     }
@@ -286,6 +290,7 @@ static MSG_ID_T iENT_ThreadContextDestroySync(ENT_TH_CTX* thCtx)
         sts = UTL_CVClose(&thCtx->lifecycleCV);
         if(sts < 0)
         {
+            IENT_LOG_WARN("UTL_CVClose failed for thread lifecycle cv, sts [%d].\n", sts);
             return ENT_THRD_LOCK_FAILED;
         }
     }
@@ -294,6 +299,7 @@ static MSG_ID_T iENT_ThreadContextDestroySync(ENT_TH_CTX* thCtx)
         sts = UTL_LockClose(&thCtx->dllLock);
         if(sts < 0)
         {
+            IENT_LOG_WARN("UTL_LockClose failed for thread lifecycle lock, sts [%d].\n", sts);
             return ENT_THRD_LOCK_FAILED;
         }
     }
@@ -764,6 +770,13 @@ ENT_PUBLIC MSG_ID_T ENT_ThreadClose(ENT_THREAD handle)
         free(thDb);
         iENT_ThreadTestReaped();
     }
+    if(startFailed)
+    {
+        UTL_LockEnter(thCtx->dllLock);
+        thCtx->state = ENT_TH_STATE_ACTIVE_E;
+        UTL_LockLeave(thCtx->dllLock);
+        return ENT_THRD_CREATE_FAILED;
+    }
     UTL_LockEnter(thCtx->dllLock);
     thCtx->state = ENT_TH_STATE_CLOSED_E;
     UTL_LockLeave(thCtx->dllLock);
@@ -777,7 +790,7 @@ ENT_PUBLIC MSG_ID_T ENT_ThreadClose(ENT_THREAD handle)
     }
     thCtx->tag = 0x0;
     free(handle); 
-    return startFailed ? ENT_THRD_CREATE_FAILED : ENT_SYS_NORMAL;
+    return ENT_SYS_NORMAL;
 }
 #else
 ENT_PUBLIC MSG_ID_T ENT_ThreadDetachCreate(ENT_THREAD handle,PTHREAD_START_ROUTINE thProc,void* thData)
@@ -1170,6 +1183,13 @@ ENT_PUBLIC MSG_ID_T ENT_ThreadClose(ENT_THREAD handle)
         free(thDb);
         iENT_ThreadTestReaped();
     }
+    if(startFailed)
+    {
+        UTL_LockEnter(thCtx->dllLock);
+        thCtx->state = ENT_TH_STATE_ACTIVE_E;
+        UTL_LockLeave(thCtx->dllLock);
+        return ENT_THRD_CREATE_FAILED;
+    }
     UTL_LockEnter(thCtx->dllLock);
     thCtx->state = ENT_TH_STATE_CLOSED_E;
     UTL_LockLeave(thCtx->dllLock);
@@ -1183,6 +1203,6 @@ ENT_PUBLIC MSG_ID_T ENT_ThreadClose(ENT_THREAD handle)
     }
     thCtx->tag = 0x0;
     free(handle);  
-    return startFailed ? ENT_THRD_CREATE_FAILED : ENT_SYS_NORMAL;
+    return ENT_SYS_NORMAL;
 }
 #endif

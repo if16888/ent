@@ -49,7 +49,10 @@ ENT_PUBLIC MSG_ID_T ENT_ThreadCreate(ENT_THREAD_ID* tid,ENT_THREAD handle,PTHREA
  * owner joins the native thread before releasing its record. */
 ENT_PUBLIC MSG_ID_T ENT_ThreadWaitById(ENT_THREAD_ID* tid,ENT_THREAD handle,int ms);
 
-/* Close drains entered calls; callers must prevent new calls once close begins. */
+/* Close drains entered calls; callers must prevent new calls once close begins.
+ * A close that reaps a thread whose start wait failed returns
+ * ENT_THRD_CREATE_FAILED with the context preserved; retrying the close once
+ * it has no records left returns ENT_SYS_NORMAL and consumes the handle. */
 ENT_PUBLIC MSG_ID_T ENT_ThreadClose(ENT_THREAD handle);
 
 #ifdef __cplusplus
