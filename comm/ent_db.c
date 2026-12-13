@@ -45,10 +45,22 @@ volatile static bool    sDbMutexInit = false;
 
 #ifdef ENT_DB_TEST_HOOKS
 static int sDbTestFailNextRollback;
+static int sDbTestFailNextLifecycleDestroy;
+static int sDbTestFailNextHandleDestroy;
 
 void iENT_DbTestFailNextRollback(void)
 {
     sDbTestFailNextRollback = 1;
+}
+
+void iENT_DbTestFailNextLifecycleDestroy(void)
+{
+    sDbTestFailNextLifecycleDestroy = 1;
+}
+
+void iENT_DbTestFailNextHandleDestroy(void)
+{
+    sDbTestFailNextHandleDestroy = 1;
 }
 #endif
 
@@ -132,20 +144,38 @@ static MSG_ID_T iENT_DbLifecycleInit(DB_CFG* dbCfg)
     return ENT_SYS_NORMAL;
 }
 
-static void iENT_DbLifecycleDestroy(DB_CFG* dbCfg)
+static MSG_ID_T iENT_DbLifecycleDestroy(DB_CFG* dbCfg)
 {
+    MSG_ID_T sts;
+
     if(dbCfg == NULL)
     {
-        return;
+        return ENT_DBS_BAD_ARGUMENT;
     }
+#ifdef ENT_DB_TEST_HOOKS
+    if(sDbTestFailNextLifecycleDestroy)
+    {
+        sDbTestFailNextLifecycleDestroy = 0;
+        return ENT_UTHD_LOCK_FAILED;
+    }
+#endif
     if(dbCfg->lifecycleCv != NULL)
     {
-        (void)UTL_CVClose(&dbCfg->lifecycleCv);
+        sts = UTL_CVClose(&dbCfg->lifecycleCv);
+        if(sts < 0)
+        {
+            return ENT_UTHD_LOCK_FAILED;
+        }
     }
     if(dbCfg->lifecycleCs != NULL)
     {
-        (void)UTL_LockClose(&dbCfg->lifecycleCs);
+        sts = UTL_LockClose(&dbCfg->lifecycleCs);
+        if(sts < 0)
+        {
+            return ENT_UTHD_LOCK_FAILED;
+        }
     }
+    return ENT_SYS_NORMAL;
 }
 
 static void iENT_DbLifecycleLock(DB_CFG* dbCfg)
@@ -898,7 +928,36 @@ ENT_PUBLIC MSG_ID_T ENT_DbCloseHandle(DB_HANDLE* dbHandle)
     iENT_DbFreeConfigStrings(dbCfg);
     if(dbCfg->cs != NULL)
     {
-        (void)UTL_LockClose(&dbCfg->cs);
+#ifdef ENT_DB_TEST_HOOKS
+        if(sDbTestFailNextHandleDestroy)
+        {
+            sDbTestFailNextHandleDestroy = 0;
+            sts = ENT_UTHD_LOCK_FAILED;
+        }
+        else
+#endif
+        {
+            sts = UTL_LockClose(&dbCfg->cs);
+        }
+        if(sts < 0)
+        {
+            iENT_DbLifecycleLock(dbCfg);
+            dbCfg->isInit = true;
+            dbCfg->handleState = ENT_DB_HANDLE_ACTIVE_E;
+            iENT_DbLifecycleUnlock(dbCfg);
+            iENT_DbGlobalUnlock();
+            return ENT_UTHD_LOCK_FAILED;
+        }
+    }
+    sts = iENT_DbLifecycleDestroy(dbCfg);
+    if(sts < 0)
+    {
+        iENT_DbLifecycleLock(dbCfg);
+        dbCfg->isInit = true;
+        dbCfg->handleState = ENT_DB_HANDLE_ACTIVE_E;
+        iENT_DbLifecycleUnlock(dbCfg);
+        iENT_DbGlobalUnlock();
+        return sts;
     }
     if(sDbNum > 0)
     {
@@ -909,10 +968,9 @@ ENT_PUBLIC MSG_ID_T ENT_DbCloseHandle(DB_HANDLE* dbHandle)
 
     iENT_DbGlobalUnlock();
 
-    iENT_DbLifecycleDestroy(dbCfg);
     free(dbCfg);
     *dbHandle = NULL;
-    return sts;
+    return ENT_SYS_NORMAL;
 }
 /*+++++++++++++++++++++++++ FUNCTION DESCRIPTION ++++++++++++++++++++++++++++++
  *

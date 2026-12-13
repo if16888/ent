@@ -116,8 +116,11 @@ cancellation contract.
 
 If the completion wait itself fails, `ENT_ThreadWaitById` preserves the tid and
 returns `ENT_THRD_WAIT_FAILED`; `ENT_ThreadClose` re-registers the record and
-restores `ACTIVE` before returning the same status. Positive timeouts round up
-to the next millisecond so they do not expire early.
+restores `ACTIVE` before returning the same status. If a start-barrier wait
+fails before the callback runs, the record is reaped with
+`ENT_THRD_CREATE_FAILED` by wait/close. Positive timeouts use the
+condition-variable clock as a deadline and recompute the remaining time after
+each wake; they are not hard real-time guarantees.
 
 ## Thread pool
 

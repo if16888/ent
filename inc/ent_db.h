@@ -137,8 +137,9 @@ typedef struct ENT_DB_SQLITE_OPTIONS_TAG
     int tempStore;
     int busyTimeoutMs;
     int foreignKeys;
-    /* Negative KiB only, matching SQLite's negative cache_size form.
-     * Select ENT_DB_SQLITE_OPT_CACHE_SIZE to apply it. */
+    /* Cache size in KiB. A positive value is converted to SQLite's negative
+     * KiB form; a negative value is passed through unchanged. Zero is
+     * rejected. Select ENT_DB_SQLITE_OPT_CACHE_SIZE to apply it. */
     int cacheSizeKib;
 } ENT_DB_SQLITE_OPTIONS;
 
