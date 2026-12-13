@@ -10,6 +10,10 @@
 - Joinable-thread wait/close detects completion-wait failure, restores the
   retryable tid/record state, and reports a thread whose start wait failed
   without running its callback as `ENT_THRD_CREATE_FAILED` when reaped.
+- `ENT_DbCloseHandle` reports retryable synchronization-teardown failures as
+  `ENT_DBS_IN_USE` and keeps the configuration strings until every
+  synchronization object is destroyed, so a restored handle stays usable for a
+  retry close.
 - SQLite parameterized result materialization now treats a NULL
   `sqlite3_column_text()` for a non-NULL cell as `ENT_DBS_ALLOC_FAILED` and
   does not invoke the result callback with a fabricated empty string.

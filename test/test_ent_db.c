@@ -743,7 +743,7 @@ static int test_db_close_sync_failure_preserves_handle(void)
     handles_before = sDbNum;
 
     iENT_DbTestFailNextHandleDestroy();
-    if(expect_true(ENT_DbCloseHandle(&db_handle) == ENT_UTHD_LOCK_FAILED,
+    if(expect_true(ENT_DbCloseHandle(&db_handle) == ENT_DBS_IN_USE,
                    "a handle-lock close failure should be retryable") != 0 ||
        expect_true(db_handle != NULL,
                    "a handle-lock close failure must preserve the handle") != 0 ||
@@ -755,7 +755,7 @@ static int test_db_close_sync_failure_preserves_handle(void)
     }
 
     iENT_DbTestFailNextLifecycleDestroy();
-    if(expect_true(ENT_DbCloseHandle(&db_handle) == ENT_UTHD_LOCK_FAILED,
+    if(expect_true(ENT_DbCloseHandle(&db_handle) == ENT_DBS_IN_USE,
                    "a lifecycle destroy failure should be retryable") != 0 ||
        expect_true(db_handle != NULL,
                    "a lifecycle destroy failure must preserve the handle") != 0 ||
@@ -765,7 +765,9 @@ static int test_db_close_sync_failure_preserves_handle(void)
     {
         goto END_OF_ROUTINE;
     }
-    if(expect_true(ENT_DbCloseHandle(&db_handle) == ENT_SYS_NORMAL,
+    if(expect_true(ENT_DbOpen(db_handle) == ENT_SYS_NORMAL,
+                   "a handle restored after sync cleanup failure should remain openable") != 0 ||
+       expect_true(ENT_DbCloseHandle(&db_handle) == ENT_SYS_NORMAL,
                    "close should succeed after sync cleanup failures are retried") != 0 ||
        expect_true(db_handle == NULL,
                    "successful close should clear the handle") != 0 ||

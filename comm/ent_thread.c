@@ -645,7 +645,6 @@ ENT_PUBLIC MSG_ID_T ENT_ThreadWaitById(ENT_THREAD_ID* tid,ENT_THREAD handle,int 
                 iENT_ThreadEndCall(thCtx);
                 return ENT_THRD_WAIT_FAILED;
         }
-        startFailed = thDb->startFailed ? 1 : 0;
         iENT_ThreadTestJoined(thDb->thHandle);
         CloseHandle(thDb->thHandle);
         thDb->thHandle = NULL;
@@ -1040,7 +1039,6 @@ ENT_PUBLIC MSG_ID_T ENT_ThreadWaitById(ENT_THREAD_ID* tid,ENT_THREAD handle,int 
             iENT_ThreadEndCall(thCtx);
             return ENT_THRD_WAIT_FAILED;
         }
-        startFailed = thDb->startFailed ? 1 : 0;
         iENT_ThreadTestJoined(retVal);
         thDb->thHandle = NULL;
         thDb->thId = 0;

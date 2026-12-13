@@ -925,14 +925,15 @@ ENT_PUBLIC MSG_ID_T ENT_DbCloseHandle(DB_HANDLE* dbHandle)
     iENT_DbLifecycleLock(dbCfg);
     dbCfg->handleState = ENT_DB_HANDLE_CLOSED_E;
     iENT_DbLifecycleUnlock(dbCfg);
-    iENT_DbFreeConfigStrings(dbCfg);
+    /* Synchronization objects are destroyed before the configuration strings
+     * so a retryable close failure leaves a fully usable handle. */
     if(dbCfg->cs != NULL)
     {
 #ifdef ENT_DB_TEST_HOOKS
         if(sDbTestFailNextHandleDestroy)
         {
             sDbTestFailNextHandleDestroy = 0;
-            sts = ENT_UTHD_LOCK_FAILED;
+            sts = ENT_DBS_IN_USE;
         }
         else
 #endif
@@ -946,7 +947,7 @@ ENT_PUBLIC MSG_ID_T ENT_DbCloseHandle(DB_HANDLE* dbHandle)
             dbCfg->handleState = ENT_DB_HANDLE_ACTIVE_E;
             iENT_DbLifecycleUnlock(dbCfg);
             iENT_DbGlobalUnlock();
-            return ENT_UTHD_LOCK_FAILED;
+            return ENT_DBS_IN_USE;
         }
     }
     sts = iENT_DbLifecycleDestroy(dbCfg);
@@ -957,8 +958,9 @@ ENT_PUBLIC MSG_ID_T ENT_DbCloseHandle(DB_HANDLE* dbHandle)
         dbCfg->handleState = ENT_DB_HANDLE_ACTIVE_E;
         iENT_DbLifecycleUnlock(dbCfg);
         iENT_DbGlobalUnlock();
-        return sts;
+        return ENT_DBS_IN_USE;
     }
+    iENT_DbFreeConfigStrings(dbCfg);
     if(sDbNum > 0)
     {
         sDbNum--;
