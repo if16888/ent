@@ -3,12 +3,13 @@
 - `ENT_DbCloseHandle` only clears `txnActive` when the pre-close `ROLLBACK`
   succeeds. If the backend close is retryable after a rollback failure, the
   restored handle still owns the transaction and the caller can retry close.
-- SQLite `cacheSizeKib` is negative-KiB only, matching SQLite's negative
-  `cache_size` form. Zero or positive values now return `ENT_DBS_BAD_PARAMS`
-  instead of being passed through with page-count semantics.
-- POSIX joinable-thread wait/close detects `UTL_CVWaitForever` failure, restores
-  the retryable tid/record state, and rounds positive timeouts up to the next
-  millisecond so a 1 ms wait is not shortened by truncation.
+- SQLite `cacheSizeKib` is expressed in KiB: positive values are converted to
+  SQLite's negative KiB form and negative values pass through unchanged. Zero
+  returns `ENT_DBS_BAD_PARAMS` instead of being passed through with page-count
+  semantics.
+- Joinable-thread wait/close detects completion-wait failure, restores the
+  retryable tid/record state, and reports a thread whose start wait failed
+  without running its callback as `ENT_THRD_CREATE_FAILED` when reaped.
 - SQLite parameterized result materialization now treats a NULL
   `sqlite3_column_text()` for a non-NULL cell as `ENT_DBS_ALLOC_FAILED` and
   does not invoke the result callback with a fabricated empty string.

@@ -724,6 +724,68 @@ END_OF_ROUTINE:
 #endif
 }
 
+static int test_db_close_sync_failure_preserves_handle(void)
+{
+#if !ENT_ENABLE_SQLITE || !ENT_SQLITE_FOUND
+    return 0;
+#else
+    DB_HANDLE db_handle = NULL;
+    DB_CFG* db_cfg = NULL;
+    long handles_before;
+    int rc = 1;
+
+    if(reset_db_service() != ENT_SYS_NORMAL ||
+       ENT_DbInitHandle(&db_handle, SQLITE_TYPE, NULL, ":memory:", NULL, NULL, 0) != ENT_SYS_NORMAL)
+    {
+        goto END_OF_ROUTINE;
+    }
+    db_cfg = (DB_CFG*)db_handle;
+    handles_before = sDbNum;
+
+    iENT_DbTestFailNextHandleDestroy();
+    if(expect_true(ENT_DbCloseHandle(&db_handle) == ENT_UTHD_LOCK_FAILED,
+                   "a handle-lock close failure should be retryable") != 0 ||
+       expect_true(db_handle != NULL,
+                   "a handle-lock close failure must preserve the handle") != 0 ||
+       expect_true(db_cfg->handleState == ENT_DB_HANDLE_ACTIVE_E && db_cfg->isInit &&
+                   sDbNum == handles_before,
+                   "a handle-lock close failure must restore ACTIVE state and the handle count") != 0)
+    {
+        goto END_OF_ROUTINE;
+    }
+
+    iENT_DbTestFailNextLifecycleDestroy();
+    if(expect_true(ENT_DbCloseHandle(&db_handle) == ENT_UTHD_LOCK_FAILED,
+                   "a lifecycle destroy failure should be retryable") != 0 ||
+       expect_true(db_handle != NULL,
+                   "a lifecycle destroy failure must preserve the handle") != 0 ||
+       expect_true(db_cfg->handleState == ENT_DB_HANDLE_ACTIVE_E && db_cfg->isInit &&
+                   sDbNum == handles_before,
+                   "a lifecycle destroy failure must restore ACTIVE state and the handle count") != 0)
+    {
+        goto END_OF_ROUTINE;
+    }
+    if(expect_true(ENT_DbCloseHandle(&db_handle) == ENT_SYS_NORMAL,
+                   "close should succeed after sync cleanup failures are retried") != 0 ||
+       expect_true(db_handle == NULL,
+                   "successful close should clear the handle") != 0 ||
+       expect_true(sDbNum == handles_before - 1,
+                   "successful retry should release exactly one DB handle"))
+    {
+        goto END_OF_ROUTINE;
+    }
+    rc = 0;
+
+END_OF_ROUTINE:
+    if(db_handle != NULL)
+    {
+        ENT_DbCloseHandle(&db_handle);
+    }
+    ENT_DbClose();
+    return rc;
+#endif
+}
+
 static int test_db_close_handle_waits_for_active_read(void)
 {
     char db_path[512];
@@ -2141,8 +2203,10 @@ static int test_sqlite_options_apply_and_validate(void)
 
     sqlite.fields = ENT_DB_SQLITE_OPT_CACHE_SIZE;
     sqlite.cacheSizeKib = 4096;
-    if(expect_true(ENT_DbSetOptions(db_handle, &options) == ENT_DBS_BAD_PARAMS,
-                   "ENT_DbSetOptions should reject a positive cacheSizeKib") != 0)
+    if(expect_true(ENT_DbSetOptions(db_handle, &options) == ENT_SYS_NORMAL,
+                   "ENT_DbSetOptions should convert a positive cacheSizeKib to KiB form") != 0 ||
+       read_text(db_handle, "PRAGMA cache_size;", value, sizeof(value)) != 0 ||
+       expect_true(strcmp(value, "-4096") == 0, "positive cacheSizeKib should become -4096") != 0)
     {
         goto CLEANUP;
     }
@@ -2278,6 +2342,11 @@ int main(void)
     }
 
     if(test_db_close_rollback_failure_preserves_transaction() != 0)
+    {
+        return 1;
+    }
+
+    if(test_db_close_sync_failure_preserves_handle() != 0)
     {
         return 1;
     }

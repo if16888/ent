@@ -802,7 +802,7 @@ MSG_ID_T iENT_DbSqliteSet(DB_CFG* dbCfg, const ENT_DB_SQLITE_OPTIONS* options)
     fields = options->fields;
     if((fields & ~ENT_DB_SQLITE_OPT_ALL) != 0 ||
        ((fields & ENT_DB_SQLITE_OPT_BUSY_TIMEOUT) && options->busyTimeoutMs < 0) ||
-       ((fields & ENT_DB_SQLITE_OPT_CACHE_SIZE) && options->cacheSizeKib >= 0) ||
+       ((fields & ENT_DB_SQLITE_OPT_CACHE_SIZE) && options->cacheSizeKib == 0) ||
        ((fields & ENT_DB_SQLITE_OPT_FOREIGN_KEYS) &&
         options->foreignKeys != 0 && options->foreignKeys != 1) ||
        ((fields & ENT_DB_SQLITE_OPT_TEMP_STORE) &&
@@ -839,8 +839,7 @@ MSG_ID_T iENT_DbSqliteSet(DB_CFG* dbCfg, const ENT_DB_SQLITE_OPTIONS* options)
         }
         if(rc != SQLITE_OK)
         {
-            IENT_LOG_ERROR("sqlite busy_timeout failed:[%d]->[%s]\n",
-                           rc, sqlite3_errmsg(dbHandle));
+            IENT_LOG_ERROR("sqlite busy_timeout failed:[%d]\n", rc);
             return ENT_DBS_EXEC_FAILED;
         }
     }
@@ -861,7 +860,12 @@ MSG_ID_T iENT_DbSqliteSet(DB_CFG* dbCfg, const ENT_DB_SQLITE_OPTIONS* options)
     }
     if(fields & ENT_DB_SQLITE_OPT_CACHE_SIZE)
     {
-        snprintf(sql, sizeof(sql), "PRAGMA cache_size=%d;", options->cacheSizeKib);
+        int cacheSizeKib = options->cacheSizeKib;
+        if(cacheSizeKib > 0)
+        {
+            cacheSizeKib = -cacheSizeKib;
+        }
+        snprintf(sql, sizeof(sql), "PRAGMA cache_size=%d;", cacheSizeKib);
         if((sts = iENT_DbSqliteExecPragma(dbHandle, sql)) != ENT_SYS_NORMAL) return sts;
     }
     if(fields & ENT_DB_SQLITE_OPT_JOURNAL_MODE)
