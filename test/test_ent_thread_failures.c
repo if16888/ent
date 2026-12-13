@@ -705,6 +705,59 @@ CLEANUP:
 #endif
 }
 
+static int test_thread_close_reports_start_failure_once(void)
+{
+#ifndef _WIN32
+    ENT_THREAD handle = NULL;
+    ENT_THREAD_ID tid = NULL;
+    THREAD_DB* record;
+    int value = 7;
+    int rc = 1;
+    int context_closed = 0;
+
+    if(expect_true(ENT_ThreadInit(&handle) == ENT_SYS_NORMAL,
+                   "thread init should succeed before close start-failure checks") != 0)
+    {
+        return 1;
+    }
+    if(expect_true(ENT_ThreadCreate(&tid, handle, dummy_thread, &value) == ENT_SYS_NORMAL,
+                   "thread create should succeed before close start-failure checks") != 0)
+    {
+        (void)ENT_ThreadClose(handle);
+        return 1;
+    }
+
+    record = (THREAD_DB*)tid;
+    record->startState = ENT_THREAD_START_PENDING_E;
+    s_cv_wait_forever_fail = 1;
+    (void)iENT_ThreadProc(tid);
+    s_cv_wait_forever_fail = 0;
+
+    if(expect_true(ENT_ThreadClose(handle) == ENT_THRD_CREATE_FAILED,
+                   "close should report a reaped start failure once") != 0)
+    {
+        goto CLEANUP;
+    }
+    if(expect_true(ENT_ThreadClose(handle) == ENT_SYS_NORMAL,
+                   "a retry close should consume the preserved context") != 0)
+    {
+        goto CLEANUP;
+    }
+    context_closed = 1;
+    rc = 0;
+
+CLEANUP:
+    s_cv_wait_forever_fail = 0;
+    if(!context_closed && handle != NULL)
+    {
+        (void)ENT_ThreadClose(handle);
+    }
+    return rc;
+#else
+    return 0;
+#endif
+}
+
 int main(void)
 {
     int failures = 0;
@@ -715,6 +768,7 @@ int main(void)
     failures += test_thread_sync_init_failure_reclaims_record();
     failures += test_thread_context_destroy_failure_preserves_context();
     failures += test_thread_start_wait_failure_is_reported_on_wait();
+    failures += test_thread_close_reports_start_failure_once();
     if(failures != 0)
     {
         return EXIT_FAILURE;
