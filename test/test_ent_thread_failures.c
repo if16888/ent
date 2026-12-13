@@ -23,6 +23,11 @@ static int s_wait_calls = 0;
 static int s_close_calls = 0;
 static int s_lock_close_calls = 0;
 static int s_cv_init_fail = 0;
+static int s_cv_wait_forever_fail = 0;
+static int s_cv_wait_for_fail = 0;
+static int s_lock_close_fail = 0;
+static int s_lock_init_fail = 0;
+static int s_cv_close_fail = 0;
 static int s_callback_calls = 0;
 static int s_wrapper_calls = 0;
 #ifdef _WIN32
@@ -84,14 +89,27 @@ static MSG_ID_T mock_UTL_LockInit(UTL_LOCK* lock,const char* name)
     {
         return ENT_UTHD_INVALID_ARGUMENT;
     }
+    if(s_lock_init_fail)
+    {
+        s_lock_init_fail = 0;
+        *lock = NULL;
+        return ENT_UTHD_LOCK_FAILED;
+    }
     *lock = &dummy;
     return ENT_SYS_NORMAL;
 }
 
 static MSG_ID_T mock_UTL_LockClose(UTL_LOCK* lock)
 {
-    (void)lock;
     s_lock_close_calls++;
+    if(s_lock_close_fail)
+    {
+        return ENT_UTHD_LOCK_FAILED;
+    }
+    if(lock != NULL)
+    {
+        *lock = NULL;
+    }
     return ENT_SYS_NORMAL;
 }
 
@@ -121,7 +139,14 @@ static MSG_ID_T mock_UTL_CVInit(UTL_CV* cv,const char* name)
 
 static MSG_ID_T mock_UTL_CVClose(UTL_CV* cv)
 {
-    (void)cv;
+    if(s_cv_close_fail)
+    {
+        return ENT_UTHD_WAIT_FAILED;
+    }
+    if(cv != NULL)
+    {
+        *cv = NULL;
+    }
     return ENT_SYS_NORMAL;
 }
 
@@ -140,6 +165,10 @@ static MSG_ID_T mock_UTL_CVWaitFor(UTL_CV cv,UTL_LOCK lock,int timeoutMs,UTL_LOC
     (void)lock;
     (void)timeoutMs;
     (void)rwType;
+    if(s_cv_wait_for_fail)
+    {
+        return ENT_UTHD_WAIT_FAILED;
+    }
     return ENT_SYS_NORMAL;
 }
 
@@ -148,6 +177,10 @@ static MSG_ID_T mock_UTL_CVWaitForever(UTL_CV cv,UTL_LOCK lock,UTL_LOCK_RW_TYPE_
     (void)cv;
     (void)lock;
     (void)rwType;
+    if(s_cv_wait_forever_fail)
+    {
+        return ENT_UTHD_WAIT_FAILED;
+    }
     return ENT_SYS_NORMAL;
 }
 
@@ -407,11 +440,281 @@ static int test_thread_create_reclaims_created_thread_if_registration_fails(void
                        "ENT_ThreadClose should still release the thread context after create failure cleanup");
 }
 
+static int test_thread_wait_failure_preserves_tid(void)
+{
+#ifndef _WIN32
+    ENT_THREAD handle = NULL;
+    ENT_THREAD_ID tid = NULL;
+    int value = 7;
+    int callbacks_before;
+    int rc = 1;
+    int closed = 0;
+
+    if(expect_true(ENT_ThreadInit(&handle) == ENT_SYS_NORMAL,
+                   "thread init should succeed before wait-failure checks") != 0)
+    {
+        return 1;
+    }
+    if(expect_true(ENT_ThreadCreate(&tid, handle, dummy_thread, &value) == ENT_SYS_NORMAL,
+                   "thread create should succeed before wait-failure checks") != 0)
+    {
+        (void)ENT_ThreadClose(handle);
+        return 1;
+    }
+
+    s_cv_wait_forever_fail = 1;
+    if(expect_true(ENT_ThreadWaitById(&tid, handle, 0) == ENT_THRD_WAIT_FAILED,
+                   "a CV wait failure should be reported by ENT_ThreadWaitById") != 0 ||
+       expect_true(tid != NULL,
+                   "a CV wait failure must preserve the tid for retry"))
+    {
+        goto CLEANUP;
+    }
+    s_cv_wait_forever_fail = 0;
+
+    s_cv_wait_for_fail = 1;
+    if(expect_true(ENT_ThreadWaitById(&tid, handle, 1000) == ENT_THRD_WAIT_FAILED,
+                   "a timed CV wait failure should be reported by ENT_ThreadWaitById") != 0 ||
+       expect_true(tid != NULL,
+                   "a timed CV wait failure must preserve the tid for retry"))
+    {
+        goto CLEANUP;
+    }
+    s_cv_wait_for_fail = 0;
+
+    /* The direct-source mock never starts the worker, so run the registered
+     * start routine here to publish completion before the retry wait. */
+    callbacks_before = s_callback_calls;
+    (void)iENT_ThreadProc(tid);
+    if(expect_true(s_callback_calls == callbacks_before + 1,
+                   "the retry fixture should run the dummy callback once") != 0)
+    {
+        goto CLEANUP;
+    }
+    s_cv_close_fail = 1;
+    if(expect_true(ENT_ThreadWaitById(&tid, handle, 0) == ENT_THRD_LOCK_FAILED,
+                   "a record sync destroy failure should be reported by ENT_ThreadWaitById") != 0 ||
+       expect_true(tid != NULL,
+                   "a record sync destroy failure must preserve the tid for retry"))
+    {
+        goto CLEANUP;
+    }
+    s_cv_close_fail = 0;
+    if(expect_true(ENT_ThreadWaitById(&tid, handle, 0) == ENT_SYS_NORMAL,
+                   "the preserved tid should succeed on a retry wait") != 0 ||
+       expect_true(tid == NULL,
+                   "a successful retry wait should clear the tid"))
+    {
+        goto CLEANUP;
+    }
+    rc = 0;
+
+CLEANUP:
+    s_cv_wait_forever_fail = 0;
+    s_cv_wait_for_fail = 0;
+    s_cv_close_fail = 0;
+    if(tid != NULL)
+    {
+        (void)iENT_ThreadProc(tid);
+    }
+    if(!closed && handle != NULL)
+    {
+        (void)ENT_ThreadClose(handle);
+    }
+    return rc;
+#else
+    return 0;
+#endif
+}
+
+static int test_thread_close_wait_failure_preserves_context(void)
+{
+#ifndef _WIN32
+    ENT_THREAD handle = NULL;
+    ENT_THREAD_ID tid = NULL;
+    int value = 7;
+    int rc = 1;
+    int context_closed = 0;
+
+    if(expect_true(ENT_ThreadInit(&handle) == ENT_SYS_NORMAL,
+                   "thread init should succeed before close-wait checks") != 0)
+    {
+        return 1;
+    }
+    if(expect_true(ENT_ThreadCreate(&tid, handle, dummy_thread, &value) == ENT_SYS_NORMAL,
+                   "thread create should succeed before close-wait checks") != 0)
+    {
+        (void)ENT_ThreadClose(handle);
+        return 1;
+    }
+
+    s_cv_wait_forever_fail = 1;
+    if(expect_true(ENT_ThreadClose(handle) == ENT_THRD_WAIT_FAILED,
+                   "a close CV wait failure should be reported by ENT_ThreadClose") != 0)
+    {
+        goto CLEANUP;
+    }
+    s_cv_wait_forever_fail = 0;
+
+    /* ENT_ThreadClose takes the handle by value, so success cannot clear the
+     * caller's variable. Publish completion, then retry on the preserved
+     * context and track that it is consumed. */
+    (void)iENT_ThreadProc(tid);
+    if(expect_true(ENT_ThreadClose(handle) == ENT_SYS_NORMAL,
+                   "a retry close should succeed after a wait failure") != 0)
+    {
+        goto CLEANUP;
+    }
+    context_closed = 1;
+    rc = 0;
+
+CLEANUP:
+    s_cv_wait_forever_fail = 0;
+    if(!context_closed && tid != NULL)
+    {
+        (void)iENT_ThreadProc(tid);
+    }
+    if(!context_closed && handle != NULL)
+    {
+        (void)ENT_ThreadClose(handle);
+    }
+    return rc;
+#else
+    return 0;
+#endif
+}
+
+static int test_thread_sync_init_failure_reclaims_record(void)
+{
+    ENT_THREAD handle = NULL;
+    ENT_THREAD_ID tid = (ENT_THREAD_ID)0x1;
+    int value = 7;
+    int callbacks_before;
+
+    if(expect_true(ENT_ThreadInit(&handle) == ENT_SYS_NORMAL,
+                   "thread init should succeed before sync-init checks") != 0)
+    {
+        return 1;
+    }
+    callbacks_before = s_callback_calls;
+
+    s_lock_init_fail = 1;
+    if(expect_true(ENT_ThreadCreate(&tid, handle, dummy_thread, &value) == ENT_THRD_CREATE_FAILED,
+                   "a per-thread lock init failure should fail thread creation") != 0 ||
+       expect_true(tid == NULL,
+                   "a per-thread lock init failure must clear the tid") != 0)
+    {
+        return 1;
+    }
+
+    tid = (ENT_THREAD_ID)0x1;
+    s_cv_init_fail = 1;
+    if(expect_true(ENT_ThreadCreate(&tid, handle, dummy_thread, &value) == ENT_THRD_CREATE_FAILED,
+                   "a per-thread CV init failure should fail thread creation") != 0 ||
+       expect_true(tid == NULL,
+                   "a per-thread CV init failure must clear the tid") != 0)
+    {
+        s_cv_init_fail = 0;
+        return 1;
+    }
+    s_cv_init_fail = 0;
+
+    if(expect_true(s_callback_calls == callbacks_before,
+                   "sync init failures must not invoke the user callback") != 0)
+    {
+        return 1;
+    }
+    return expect_true(ENT_ThreadClose(handle) == ENT_SYS_NORMAL,
+                       "ENT_ThreadClose should release the context after sync init failures");
+}
+
+static int test_thread_context_destroy_failure_preserves_context(void)
+{
+    ENT_THREAD handle = NULL;
+
+    if(expect_true(ENT_ThreadInit(&handle) == ENT_SYS_NORMAL,
+                   "thread init should succeed before context destroy checks") != 0)
+    {
+        return 1;
+    }
+
+    s_cv_close_fail = 1;
+    if(expect_true(ENT_ThreadClose(handle) == ENT_THRD_LOCK_FAILED,
+                   "a context CV close failure should be reported by ENT_ThreadClose") != 0)
+    {
+        s_cv_close_fail = 0;
+        return 1;
+    }
+    s_cv_close_fail = 0;
+
+    return expect_true(ENT_ThreadClose(handle) == ENT_SYS_NORMAL,
+                       "a retry close should succeed after a context destroy failure");
+}
+
+static int test_thread_start_wait_failure_is_reported_on_wait(void)
+{
+#ifndef _WIN32
+    ENT_THREAD handle = NULL;
+    ENT_THREAD_ID tid = NULL;
+    THREAD_DB* record;
+    int value = 7;
+    int callbacks_before;
+    int rc = 1;
+
+    if(expect_true(ENT_ThreadInit(&handle) == ENT_SYS_NORMAL,
+                   "thread init should succeed before start-wait checks") != 0)
+    {
+        return 1;
+    }
+    if(expect_true(ENT_ThreadCreate(&tid, handle, dummy_thread, &value) == ENT_SYS_NORMAL,
+                   "thread create should succeed before start-wait checks") != 0)
+    {
+        (void)ENT_ThreadClose(handle);
+        return 1;
+    }
+
+    record = (THREAD_DB*)tid;
+    record->startState = ENT_THREAD_START_PENDING_E;
+    callbacks_before = s_callback_calls;
+    s_cv_wait_forever_fail = 1;
+    (void)iENT_ThreadProc(tid);
+    s_cv_wait_forever_fail = 0;
+    if(expect_true(s_callback_calls == callbacks_before,
+                   "a start wait failure must not invoke the user callback") != 0)
+    {
+        goto CLEANUP;
+    }
+    if(expect_true(ENT_ThreadWaitById(&tid, handle, 0) == ENT_THRD_CREATE_FAILED,
+                   "a start wait failure should be reported when the thread is reaped") != 0 ||
+       expect_true(tid == NULL,
+                   "a reaped start-failed record should clear the tid"))
+    {
+        goto CLEANUP;
+    }
+    rc = 0;
+
+CLEANUP:
+    s_cv_wait_forever_fail = 0;
+    if(handle != NULL)
+    {
+        (void)ENT_ThreadClose(handle);
+    }
+    return rc;
+#else
+    return 0;
+#endif
+}
+
 int main(void)
 {
     int failures = 0;
     failures += test_thread_init_releases_lock_when_cv_init_fails();
     failures += test_thread_create_reclaims_created_thread_if_registration_fails();
+    failures += test_thread_wait_failure_preserves_tid();
+    failures += test_thread_close_wait_failure_preserves_context();
+    failures += test_thread_sync_init_failure_reclaims_record();
+    failures += test_thread_context_destroy_failure_preserves_context();
+    failures += test_thread_start_wait_failure_is_reported_on_wait();
     if(failures != 0)
     {
         return EXIT_FAILURE;
